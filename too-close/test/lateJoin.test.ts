@@ -106,14 +106,15 @@ it.each([
 });
 
 /** Every computer driver before Ada, where her picture has it, each a little farther off than the one before, but for
- *  those with a place of their own: behind her with a minus. */
+ *  those with a place of their own: straight before her, or behind her with a minus. */
 const gather = (storm: TestRoom, own: Record<number, number> = {}) =>
     storm.runAuthoritativeSystem((step) => {
         const ada = carOf(step.world, "Ada");
         const cars = step.world.query(StandingTrait, CarTrait).filter((car) => !car.get(StandingTrait)!.isPerson);
         for (const [index, car] of [...cars].entries()) {
-            const far = own[car.get(StandingTrait)!.seat] ?? 14 + index;
-            const way = ada.yaw + (index - 3) * 0.35;
+            const place = own[car.get(StandingTrait)!.seat];
+            const far = place ?? 14 + index;
+            const way = ada.yaw + (place === undefined ? (index - 3) * 0.35 : 0);
             resetCar(step, car, { x: ada.at.x - Math.sin(way) * far, z: ada.at.z - Math.cos(way) * far, yaw: 0 });
         }
     });
@@ -179,7 +180,7 @@ it.each([["far from everybody", 110], ["behind everybody's camera", -30]])("lets
         const { at, yaw } = carOf(step.world, "Ada");
         resetCar(step, readControlled(step.world, bea.player, CarTrait)[0]!, { x: at.x + 9, z: at.z, yaw });
     });
-    //  Both look the same way, and the way back of the one in the middle is straight behind them.
+    //  Both look the same way.
     await gather(storm, { [seat]: far });
     await storm.play(0.1);
     expect(roundOf(storm.world).leader).not.toBe(seat);

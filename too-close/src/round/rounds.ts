@@ -6,6 +6,7 @@ import {
     defineSystem,
     isRoomKind,
     Phase,
+    randomInt,
     readCommands,
     readControlled,
     readEach,
@@ -19,7 +20,7 @@ import {
 import { allCars, CarTrait, resetCar, setCarFromRoom } from "../car/car";
 import { isUnattended } from "../car/cars";
 import { car, CarMode, slam } from "../car/drive";
-import { makeStormMoment, readStorm } from "../storm/path";
+import { makeStormMoment, readStorm, storms } from "../storm/path";
 import { quick } from "../room";
 import { decideStart, readGathered } from "./gather";
 import { readMaker, readSeat, rehearsal } from "./maker";
@@ -183,10 +184,12 @@ function readCar(entity: Entity) {
     return car;
 }
 
+/** Which storm a round gets: a room's own, or the one a recording names. */
+const drawStorm = (step: AuthoritativeStep) => Number(rehearsal["TAKE_SEED"] ?? randomInt(step, 0, storms - 1));
+
 function beginRound(step: AuthoritativeStep, round: Entity, now: number, line: Line) {
-    const was = round.get(RoundTrait);
     setTrait(step, round, RoundTrait, {
-        seed: ((was?.seed ?? 1) * 7 + 5) % 9973,
+        seed: drawStorm(step),
         phase: RoundPhase.Ready,
         phaseAt: now,
         line,
@@ -250,7 +253,7 @@ function runRound(step: AuthoritativeStep) {
         spawn(step, {
             traits: [
                 RoundTrait({
-                    seed: Number(rehearsal["TAKE_SEED"] ?? 3),
+                    seed: drawStorm(step),
                     phaseAt: now,
                     //  A recording goes straight into its round.
                     line: rehearsal["TAKE_WAIT"] ? Line.Off : Line.Waiting,

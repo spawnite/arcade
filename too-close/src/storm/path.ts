@@ -4,6 +4,8 @@
 
 import { makePlot, readPlot } from "../world/fields";
 
+/** How many storms there are: a round's seed is a whole number below this. */
+export const storms = 9973;
 /** Half the width of the land the storm wanders over, metres. */
 export const landHalf = 560;
 /** Seconds between two samples of the path. */
@@ -43,7 +45,21 @@ const paths = new Map<number, Path>();
 /** Where the storm's round opens. */
 export const stormStart = { x: 0, z: -40 };
 
-function buildPath(seed: number): Path {
+/** Early in a round, and again in its middle, the storm goes through a farm:
+ *  seconds from and to. Nothing shows what it is as a barn coming apart. */
+const farmTimes = [
+    [13, 32],
+    [70, 140],
+] as const;
+const plot = makePlot();
+const crossesFarm = ({ x, z }: Path, from: number, to: number) => {
+    for (let index = from / sampleSeconds; index < to / sampleSeconds; index += 4)
+        if (readPlot(x[index] ?? 0, z[index] ?? 0, plot).yard > 14) return true;
+    return false;
+};
+
+/** The path of `seed`, or nothing as soon as it misses a farm. */
+function buildPath(seed: number): Path | undefined {
     const count = Math.ceil(pathSeconds / sampleSeconds) + 2;
     const x = new Float64Array(count);
     const z = new Float64Array(count);
@@ -60,6 +76,8 @@ function buildPath(seed: number): Path {
     for (let index = 0; index < count; index++) {
         x[index] = px;
         z[index] = pz;
+        for (const [from, to] of farmTimes)
+            if (index === to / sampleSeconds && !crossesFarm({ x, z }, from, to)) return undefined;
         const seconds = index * sampleSeconds;
         if (seconds >= nextTurnAt) {
             //  A new curve every 5 to 10 s, either way, and a new speed.
@@ -91,28 +109,13 @@ function buildPath(seed: number): Path {
     return { x, z };
 }
 
-/** Early in a round, and again in its middle, the storm goes through a farm:
- *  seconds from and to. Nothing shows what it is as a barn coming apart. */
-const farmTimes = [
-    [13, 32],
-    [70, 140],
-] as const;
-const tries = 60;
-const plot = makePlot();
-const crossesFarm = (path: Path, from: number, to: number) => {
-    for (let index = from / sampleSeconds; index < to / sampleSeconds; index += 4)
-        if (readPlot(path.x[index] ?? 0, path.z[index] ?? 0, plot).yard > 14) return true;
-    return false;
-};
-/** The first of the seed's own paths that does. */
+/** The first of the seed's own paths that meets its farms: about one in
+ *  twelve does. */
 function findPath(seed: number) {
-    let first: Path | undefined;
-    for (let attempt = 0; attempt < tries; attempt++) {
+    for (let attempt = 0; ; attempt++) {
         const path = buildPath(seed + attempt * 7919);
-        first ??= path;
-        if (farmTimes.every(([from, to]) => crossesFarm(path, from, to))) return path;
+        if (path) return path;
     }
-    return first as Path;
 }
 
 function readPath(seed: number) {
