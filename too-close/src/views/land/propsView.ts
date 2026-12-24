@@ -54,7 +54,11 @@ const partingMost = 44;
 function readPartings(shape: BufferGeometry): Float32Array[] {
     const pivot = shape.getAttribute("pivot");
     const found = new Map<string, Float32Array>();
+    const { array } = pivot;
     for (let corner = 0; corner < pivot.count; corner++) {
+        //  A piece's corners follow one another, and only the first is news.
+        const at = corner * 4;
+        if (corner && array[at] === array[at - 4] && array[at + 1] === array[at - 3] && array[at + 2] === array[at - 2] && array[at + 3] === array[at - 1]) continue;
         const spot = Float32Array.of(pivot.getX(corner), pivot.getY(corner), pivot.getZ(corner), pivot.getW(corner));
         if ((spot[3] ?? 9) <= 1) found.set(spot.join(), spot);
     }

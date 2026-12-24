@@ -20,7 +20,7 @@ import { burstGround, chipOff, digIn, drawAlong, kickGround, knockLoose, loseLam
 const at = new Vector3();
 const back = new Vector3();
 const side = new Vector3();
-const seen = new WeakMap<ShownCar, { isRolling: boolean; mode: number; shovedAge: number; slamAge: number; debt: number; torn: number; rush: number; slid: number; isTumbling: boolean; hitSeen: number; honkedAt: number; paint: number }>();
+const seen = new WeakMap<ShownCar, { isRolling: boolean; mode: number; shovedAge: number; slamAge: number; debt: number; torn: number; rush: number; slid: number; isTumbling: boolean; hitSeen: number; honkedAt: number; paint: number; body: number }>();
 const paint = new Color();
 const any = (spread: number) => (Math.random() - 0.5) * 2 * spread;
 
@@ -342,7 +342,7 @@ export function stepCarEffects() {
     for (const car of shown.cars) {
         let was = seen.get(car);
         if (!was) {
-            was = { isTumbling: false, isRolling: false, mode: car.mode, shovedAge: 99, slamAge: 99, debt: 0, torn: 0, rush: 0, slid: 0, hitSeen: 99, honkedAt: car.honkedAt, paint: car.paint };
+            was = { isTumbling: false, isRolling: false, mode: car.mode, shovedAge: 99, slamAge: 99, debt: 0, torn: 0, rush: 0, slid: 0, hitSeen: 99, honkedAt: car.honkedAt, paint: car.paint, body: car.body };
             seen.set(car, was);
         }
         was.debt = wheelDust(car, was.debt);
@@ -389,8 +389,9 @@ export function stepCarEffects() {
             was.honkedAt = car.honkedAt;
             if (car.honkAge < 1) emit({ kind: ChaseEvent.Honked, seat: car.seat, by: car.seat });
         }
-        if (car.paint !== was.paint) {
+        if (car.paint !== was.paint || car.body !== was.body) {
             was.paint = car.paint;
+            was.body = car.body;
             emit({ kind: ChaseEvent.Changed, seat: car.seat, by: car.seat });
         }
         if (car.slamAge < slam.windUp && was.slamAge > car.slamAge + 0.05)

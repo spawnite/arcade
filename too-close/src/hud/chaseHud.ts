@@ -66,6 +66,10 @@ interface Pip {
 interface Tag {
     root: HTMLElement;
     name: HTMLElement;
+    /** " is closest", which no long name takes the room of. */
+    rest: HTMLElement;
+    /** Page pixels, before its scale. */
+    wide: number;
     isShown: boolean;
     /** When it last was as it should be. */
     settledAt: number;
@@ -185,11 +189,32 @@ export function buildHud(host: HTMLElement) {
     for (const each of [root, board, foot, clock, mineRun]) places.observe(each);
     const pips = new Map<unknown, Pip>();
     const tagOf = new Map<unknown, Tag>();
+    //  How wide each name came out, for the room it needs. Measured as it changes, never in a frame.
+    const tagWides = new WeakMap<Element, Tag>();
+    const wides = new ResizeObserver((entries) => {
+        for (const { target, borderBoxSize } of entries) {
+            const tag = tagWides.get(target);
+            const wide = borderBoxSize[0]?.inlineSize ?? 0;
+            if (tag && wide > 0) tag.wide = wide;
+        }
+    });
     const over = make("chase-over", root);
     const overHead = make("chase-over-head", over);
     const overBoard = make("chase-over-board", over);
+    //  A long name takes room from the bars, all of them alike.
+    const overNames = new ResizeObserver(() => {
+        const letters = document.createRange();
+        let widest = 0;
+        for (const name of overBoard.querySelectorAll(".chase-over-name")) {
+            letters.selectNodeContents(name);
+            widest = Math.max(widest, letters.getBoundingClientRect().width);
+        }
+        overBoard.style.setProperty("--widest", `${Math.ceil(widest)}px`);
+    });
     const placed: { left: number; top: number; tall: number; half: number }[] = [];
     let momentUntil = 0;
+    /** Where the words of the last call stand on the page. */
+    const words = { left: 0, right: 0, top: 0, foot: 0 };
     let lastLeader = -1;
     let overFor = -1;
 
@@ -203,16 +228,24 @@ export function buildHud(host: HTMLElement) {
         const name = nameOf(seat);
         const text = name === "You" && isObject ? "you" : name;
         const made = document.createElement("b");
+        made.className = "chase-name";
         made.style.color = paintOf(seat);
         made.textContent = text;
         return made;
     };
     const say = (parts: (Node | string)[], line2: string, seconds: number, tone: string) => {
-        big.replaceChildren(...parts);
+        big.replaceChildren();
+        for (const part of parts) if (typeof part === "string") make("", big, "span").textContent = part; else big.append(part);
         small.textContent = line2;
         moment.dataset["tone"] = tone;
         moment.classList.remove("is-in");
-        void moment.offsetWidth;
+        //  Laid out here once, so the call's own motion starts again: its words are measured with it.
+        const page = root.getBoundingClientRect();
+        const boxes = [...big.children].map((part) => part.getBoundingClientRect());
+        words.left = Math.min(...boxes.map((box) => box.left)) - page.left;
+        words.right = Math.max(...boxes.map((box) => box.right)) - page.left;
+        words.top = Math.min(...boxes.map((box) => box.top)) - page.top;
+        words.foot = Math.max(...boxes.map((box) => box.bottom)) - page.top;
         moment.classList.add("is-in");
         momentUntil = shown.clock + seconds;
     };
@@ -365,13 +398,15 @@ export function buildHud(host: HTMLElement) {
         );
     }
 
-    /** On the start line everybody has a name over their truck, mine too. */
+    /** On the start line everybody has a name over their truck, mine too, but on a phone: the choice of the truck
+     *  stands there, and the list says who wears which paint. */
     function showOnLine(tag: Tag, car: ShownCar, away: number) {
         const scale = Math.max(isTouch ? 1 : 0.85, Math.min(1.3, 11 / away));
-        setStyle(tag.root, "display", place.z < 1 && !(isTouch && size.width < size.height) ? "" : "none");
+        setStyle(tag.root, "display", place.z < 1 && !(isTouch && (size.width < size.height || size.height <= 600)) ? "" : "none");
         setStyle(tag.root, "transform", `translate(${(((place.x + 1) / 2) * size.width).toFixed(1)}px, ${(((1 - place.y) / 2) * size.height).toFixed(1)}px) translate(-50%, -100%) scale(${scale.toFixed(3)})`);
         setStyle(tag.root, "--paint", readPaint(car.paint));
         setText(tag.name, car.name);
+        setText(tag.rest, "");
         setClass(tag.root, "is-lead", false);
         setClass(tag.root, "is-speaking", speaking.has(car.entity));
         setClass(tag.root, "is-winding", false);
@@ -420,8 +455,11 @@ export function buildHud(host: HTMLElement) {
             if (!tag) {
                 const tagRoot = make("chase-tag", tags);
                 makeMark(tagRoot);
-                tag = { root: tagRoot, name: make("chase-tag-name", tagRoot), isShown: false, settledAt: shown.clock, cameAt: 0, x: Number.NaN, pace: 0 };
+                const line = make("chase-tag-name", tagRoot);
+                tag = { root: tagRoot, name: make("chase-name", line, "span"), rest: make("chase-tag-rest", line, "span"), wide: 0, isShown: false, settledAt: shown.clock, cameAt: 0, x: Number.NaN, pace: 0 };
                 tagOf.set(car.entity, tag);
+                tagWides.set(line, tag);
+                wides.observe(line, { box: "border-box" });
             }
             place.copy(car.position);
             place.y += 2.7;
@@ -433,9 +471,19 @@ export function buildHud(host: HTMLElement) {
             }
             const isSpeaking = speaking.has(car.entity);
             const isOn = place.z < 1 && Math.abs(place.x) < 0.97 && place.y > -0.62 && place.y < 0.97 && away < (isSpeaking ? speaksWithin : car === leader ? 130 : 62);
-            //  Never over the line that says what just happened.
+            //  A phone's names are never smaller than its other words.
+            const scale = Math.max(car === foe ? 1.4 : isTouch ? 1 : 0.62, Math.min(1.15, 17 / away + 0.42));
+            const lines = isTouch ? Math.max(height, 410) : height;
+            //  Room for the whole name, and for the mark beside it.
+            const half = Math.max(lines * (car === leader ? 0.12 : 0.06), tag.wide / 2 + (isSpeaking ? lines * 0.037 : 0)) * scale;
+            //  Whole at the screen's edge too.
+            const left = Math.max(half, Math.min(width - half, ((place.x + 1) / 2) * width));
+            const top = ((1 - place.y) / 2) * height;
+            const tall = lines * 0.045 * scale;
+            //  Never over the line that says what just happened, nor close by it.
             //  A tall screen has it beside the board, right of the middle.
-            const isOnWords = shown.clock < momentUntil && (isTall && !isTouch ? place.y > 0.45 && Math.abs(place.x - 0.32) < 0.65 : place.y > 0.5 && Math.abs(place.x) < 0.42);
+            const isByWords = isTall && !isTouch ? place.y > 0.45 && Math.abs(place.x - 0.32) < 0.65 : place.y > 0.5 && Math.abs(place.x) < 0.42;
+            const isOnWords = shown.clock < momentUntil && (isByWords || (left + half > words.left && left - half < words.right && top > words.top && top - tall < words.foot));
             //  Nor under a thumb.
             const isByThumb = isTouch && ((1 + place.y) / 2) * height < thumbsTall && Math.abs(place.x) > footWide;
             const isUnder = isOnWords || isByThumb || (place.y < footTop && Math.abs(place.x) < footWide);
@@ -453,14 +501,6 @@ export function buildHud(host: HTMLElement) {
                 car.mode === CarMode.Lifted ||
                 car.slamAge < slam.windUp + 0.15 ||
                 (!isUp && nearNamed++ < 1)));
-            //  A phone's names are never smaller than its other words.
-            const scale = Math.max(car === foe ? 1.4 : isTouch ? 1 : 0.62, Math.min(1.15, 17 / away + 0.42));
-            const lines = isTouch ? Math.max(height, 410) : height;
-            //  Whole at the screen's edge too.
-            const half = lines * (car === leader ? 0.12 : 0.06) * scale;
-            const left = Math.max(half, Math.min(width - half, ((place.x + 1) / 2) * width));
-            const top = ((1 - place.y) / 2) * height;
-            const tall = lines * 0.045 * scale;
             //  A name that would lie on another is left out, never stacked
             //  into a tower over the cars. The one I just hit gives way only to
             //  the board, which is placed first.
@@ -489,13 +529,15 @@ export function buildHud(host: HTMLElement) {
             setStyle(tag.root, "display", "");
             setStyle(tag.root, "transform", `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px) translate(-50%, -100%) scale(${scale.toFixed(3)})`);
             setStyle(tag.root, "--paint", readPaint(car.paint));
-            setText(tag.name, car === leader && car !== foe ? `${car.name} is closest` : car.name);
+            setText(tag.name, car.name);
+            setText(tag.rest, car === leader && car !== foe ? " is closest" : "");
             setClass(tag.root, "is-lead", car === leader);
             setClass(tag.root, "is-speaking", isSpeaking);
             setClass(tag.root, "is-winding", car === foe || car.slamAge < slam.windUp + 0.15);
         }
         for (const [entity, tag] of tagOf)
             if (!shown.cars.some((car) => car.entity === entity)) {
+                wides.unobserve(tag.name.parentElement as Element);
                 tag.root.remove();
                 tagOf.delete(entity);
             }
@@ -660,6 +702,8 @@ export function buildHud(host: HTMLElement) {
                     make("chase-over-time", row).textContent = String(Math.floor(car.told));
                     row.classList.toggle("is-mine", car.isMine);
                 }
+                overNames.disconnect();
+                overNames.observe(over);
             }
             if (shown.phase !== RoundPhase.Over) overFor = -1;
         },
@@ -667,6 +711,8 @@ export function buildHud(host: HTMLElement) {
             stop();
             sizes.disconnect();
             places.disconnect();
+            wides.disconnect();
+            overNames.disconnect();
             root.remove();
         },
     };

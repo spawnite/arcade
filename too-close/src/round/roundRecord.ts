@@ -144,10 +144,9 @@ export const StandingTrait = defineTrait(
         /** Metres from the funnel. */
         distance: 999,
         throws: 0,
-        /** Which truck, by its paint. */
+        /** What it wears, by their places in car/items.ts. No two trucks share a paint. */
         paint: 0,
-        /** The way its driver steers: 1 right, -1 left. */
-        steered: 0,
+        body: 0,
         /** False for a computer driver. */
         isPerson: true,
         after: After.None as string,
@@ -169,12 +168,16 @@ export function findRound(world: World) {
 
 export const standings = createQuery(StandingTrait);
 
-/** The paint of this page's own truck, or -1 before it has one. */
-export function readMyPaint(world: World) {
+/** This page's own standing, or nothing before it has a truck. */
+export function readMyCar(world: World) {
     const player = readLocalPlayer(world);
-    const [car] = player ? readControlled(world, player, StandingTrait) : [];
-    return car?.get(StandingTrait)?.paint ?? -1;
+    return player ? readControlled(world, player, StandingTrait)[0] : undefined;
 }
+
+export const readMyStanding = (world: World) => readMyCar(world)?.get(StandingTrait);
+
+/** The paint of this page's own truck, or -1 before it has one. */
+export const readMyPaint = (world: World) => readMyStanding(world)?.paint ?? -1;
 
 export function readFreeSeat(world: World) {
     const taken = new Set<number>();

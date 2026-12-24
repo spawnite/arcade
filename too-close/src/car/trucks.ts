@@ -20,7 +20,7 @@ import { findRound, Line, RoundTrait, StandingTrait } from "../round/roundRecord
 import { CarTrait, HornTrait, tapHorn } from "./car";
 import { LateTrait } from "./cars";
 import { driving } from "./inputs";
-import { paints } from "../views/car/paints";
+import { bodyItems, paintItems } from "./items";
 
 /** Seconds between two sounds of one horn. */
 const hornRest = 0.33;
@@ -33,7 +33,6 @@ interface Truck {
     car: Entity;
     seat: number;
     paint: number;
-    steered: number;
     honkedAt: number;
     isPerson: boolean;
 }
@@ -63,14 +62,14 @@ function runHorns(step: PredictedStep) {
     });
 }
 
-/** On the line a driver chooses a truck, and a computer driver's horn answers a
+/** On the line a driver chooses a body and a paint, and a computer driver's horn answers a
  *  person's. Neither moves a car: the round knows nothing of paint or horns. */
 function runTrucks(step: AuthoritativeStep) {
     const now = readGameSeconds(step);
     const isLined = isLinedUp(step.world);
     const all: Truck[] = [];
-    readEach(step.world, horns, ([{ honkedAt }, { seat, paint, steered, isPerson }], car) => {
-        all.push({ car, seat, paint, steered, honkedAt, isPerson });
+    readEach(step.world, horns, ([{ honkedAt }, { seat, paint, isPerson }], car) => {
+        all.push({ car, seat, paint, honkedAt, isPerson });
     });
     const worn = new Set(all.map(({ paint }) => paint));
     const wear = (truck: Truck, paint: number) => {
@@ -79,43 +78,30 @@ function runTrucks(step: AuthoritativeStep) {
         truck.paint = paint;
         setTrait(step, truck.car, StandingTrait, { paint });
     };
-    /** The next free one that way, or its own again where all are taken. */
-    const turn = (truck: Truck, way: number) => {
-        for (let far = 1; far < paints.length; far++) {
-            const paint = (truck.paint + way * far + paints.length * far) % paints.length;
-            if (!worn.has(paint)) return wear(truck, paint);
-        }
-    };
     const readTruck = (player: Entity) => {
         const [car] = readControlled(step.world, player, CarTrait);
         return all.find((each) => each.car === car);
     };
 
-    for (const command of readCommands(step, trucks.commands.chooseTruck)) {
+    //  Until the count, or as a page comes into a running match and has not driven yet.
+    const mayChoose = (truck: Truck | undefined): truck is Truck => !!truck && (isLined || truck.car.has(LateTrait));
+    for (const command of readCommands(step, trucks.commands.chooseBody)) {
         const truck = readTruck(command.player);
-        if (!truck || !isLined) command.refuse("round-running");
+        const { body } = command.payload;
+        if (!mayChoose(truck)) command.refuse("round-running");
         else {
-            turn(truck, command.payload.step < 0 ? -1 : 1);
+            setTrait(step, truck.car, StandingTrait, { body });
             command.accept();
         }
     }
-    for (const command of readCommands(step, trucks.commands.keepTruck)) {
+    for (const command of readCommands(step, trucks.commands.choosePaint)) {
         const truck = readTruck(command.player);
         const { paint } = command.payload;
-        //  A page that comes into a running match has not driven yet.
-        if (!truck || (!isLined && !truck.car.has(LateTrait))) command.refuse("round-running");
+        if (!mayChoose(truck)) command.refuse("round-running");
         else if (paint !== truck.paint && worn.has(paint)) command.refuse("taken");
         else {
             wear(truck, paint);
             command.accept();
-        }
-    }
-    for (const truck of all) {
-        if (!truck.isPerson) continue;
-        const steered = Math.sign(Math.round(readInput(truck.car, driving.inputs.steer)));
-        if (steered !== truck.steered) {
-            setTrait(step, truck.car, StandingTrait, { steered });
-            if (isLined && steered !== 0) turn(truck, steered);
         }
     }
     if (!isLined) return;
@@ -127,17 +113,19 @@ function runTrucks(step: AuthoritativeStep) {
     }
 }
 
+const asFast = { perSecond: 12, burst: 12 };
+
 /** Each driver's truck, chosen on the line, and its horn. */
 export const trucks = definePlugin(() => ({
     name: "trucks",
     commands: {
-        /** To the next truck nobody has: 1 or -1. */
-        chooseTruck: defineCommand({ step: integer(-1, 1) }, { refusals: ["round-running"] }),
-        /** The truck chosen in the room this page came from. */
-        keepTruck: defineCommand({ paint: integer(0, paints.length - 1) }, { refusals: ["round-running", "taken"] }),
+        /** Both by their places in items.ts: any body in any paint nobody else has. As fast as keys are tapped:
+         *  a press the page may not send is a step lost. */
+        chooseBody: defineCommand({ body: integer(0, bodyItems.length - 1) }, { refusals: ["round-running"], ...asFast }),
+        choosePaint: defineCommand({ paint: integer(0, paintItems.length - 1) }, { refusals: ["round-running", "taken"], ...asFast }),
     },
     systems: [
         defineSystem({ name: "horns", phase: Phase.Rules, predicted: true, run: runHorns }),
-        defineSystem({ name: "run", phase: Phase.Rules, answers: ["chooseTruck", "keepTruck"], run: runTrucks }),
+        defineSystem({ name: "run", phase: Phase.Rules, answers: ["chooseBody", "choosePaint"], run: runTrucks }),
     ],
 }));

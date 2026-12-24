@@ -1,8 +1,15 @@
+import { runAfterLoadingScreen } from "@spawnite/engine";
 import { cosine, measureLength, sine } from "@spawnite/engine/core";
 import { sight } from "../sight";
 import { shown, type ShownCar } from "../scene";
 
 const files = import.meta.glob<string>("../../assets/sounds/*.ogg", { eager: true, query: "?url", import: "default" });
+
+/** What a round's first seconds play beside the loops, so it comes with the page. The rest,
+ *  the blows and the breakage, comes once the lobby shows and leaves the load its line. */
+const isFirst = (kind: string) => ["hornstart", "hornhold", "hornend", "wind", "count", "clock", "go", "ignition", "launch", "last", "grip", "surge"].includes(kind);
+/** What a car sounds on its first drive and boost, so it comes first of the rest. */
+const isNext = (kind: string) => ["jet", "vent", "sputter", "overrun"].includes(kind);
 
 export const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
@@ -97,9 +104,12 @@ export class Mix {
     private readonly voices = new Set<Voice>();
     private disposed = false;
     private sceneLevel = 1;
+    private stopWaiting?: () => void;
+    private readonly isFilm: boolean;
 
     constructor(destination: AudioNode, recording: boolean) {
         const { context } = destination;
+        this.isFilm = recording;
         this.context = context;
         this.bed = context.createGain();
         this.main = context.createGain();
@@ -174,12 +184,12 @@ export class Mix {
 
     private readonly loads = new Map<string, Promise<AudioBuffer>>();
 
-    private decode(name: string) {
+    private decode(name: string, priority: RequestPriority = "auto") {
         const existing = this.loads.get(name);
         if (existing) return existing;
         const url = files[`../../assets/sounds/${name}.ogg`];
         if (!url) throw new Error(`Missing chase recording ${name}.ogg`);
-        const loading = fetch(url).then(async (response) => {
+        const loading = fetch(url, { priority }).then(async (response) => {
             if (!response.ok) throw new Error(`Cannot load ${name}.ogg (${response.status})`);
             return this.context.decodeAudioData(await response.arrayBuffer());
         });
@@ -188,11 +198,22 @@ export class Mix {
     }
 
     loadCues() {
+        //  A film's sound is all in before its first picture.
+        const isLive = !this.isFilm && !("startRendering" in this.context);
+        this.loadKinds((kind) => !isLive || isFirst(kind));
+        if (isLive)
+            this.stopWaiting = runAfterLoadingScreen(() => {
+                this.loadKinds(isNext);
+                this.loadKinds(() => true, "low");
+            });
+    }
+
+    private loadKinds(isWanted: (kind: string) => boolean, priority?: RequestPriority) {
         for (const path of Object.keys(files)) {
             const name = path.slice(path.lastIndexOf("/") + 1, -4);
-            if (this.loads.has(name)) continue;
             const kind = name.split("-")[0];
-            void this.decode(name).then((buffer) => {
+            if (this.loads.has(name) || !isWanted(kind)) continue;
+            void this.decode(name, priority).then((buffer) => {
                 if (this.disposed) return;
                 let bag = this.bags.get(kind);
                 if (!bag) {
@@ -309,6 +330,7 @@ export class Mix {
 
     dispose() {
         this.disposed = true;
+        this.stopWaiting?.();
         for (const loop of this.loops) if (loop.source.buffer) loop.source.stop();
         for (const voice of this.voices) voice.stop();
         this.out.disconnect();

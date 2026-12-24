@@ -51,7 +51,7 @@ import {
 import { makeBody, partBodies, type Body } from "./bodies";
 import { CarMode, stepCar, type CarState, type Controls } from "./drive";
 import { driving } from "./inputs";
-import { paints } from "../views/car/paints";
+import { bodyItems, paintItems as paints } from "./items";
 import { quick } from "../room";
 import { makeStormMoment, readStorm } from "../storm/path";
 import { props, visitProps } from "../world/props";
@@ -310,6 +310,8 @@ export const cars = definePlugin(() => ({
             name: readPlayerName(player),
             //  The first two paints wait for people.
             paint: readFreePaint(step.world, isDriver ? 2 : 0),
+            //  A mix along the line, until its driver says which.
+            body: seat % bodyItems.length,
             isPerson: !isDriver,
         });
         takeWheel(step, player, car);

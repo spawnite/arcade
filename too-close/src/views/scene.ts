@@ -25,6 +25,7 @@ export interface ShownCar {
     seat: number;
     name: string;
     paint: number;
+    body: number;
     /** The game second its horn last sounded, and seconds since. */
     honkedAt: number;
     honkAge: number;
@@ -187,6 +188,7 @@ function makeShown(entity: Entity): ShownCar {
         seat: 0,
         name: "",
         paint: 0,
+        body: 0,
         honkedAt: -10,
         honkAge: 99,
         isHornHeld: false,
@@ -319,6 +321,7 @@ export function stepShown(world: World, delta: number) {
         view.seat = standing.seat;
         view.name = standing.name;
         view.paint = standing.paint;
+        view.body = standing.body;
         view.honkedAt = horn.honkedAt;
         view.honkAge = now - horn.honkedAt;
         view.isHornHeld = horn.hornOffAt < horn.honkedAt;
@@ -738,10 +741,12 @@ if (import.meta.env?.DEV && typeof window !== "undefined")
  *  metres across and along, and the way each points. */
 function stageDev() {
     const places = typeof window === "undefined" ? undefined : (window as unknown as { stageDev?: number[][] }).stageDev;
-    places?.forEach(([x = 0, z = 0, yaw = 0, roll = 0], index) => {
+    places?.forEach(([x = 0, z = 0, yaw = 0, roll = 0, body, paint], index) => {
         const car = shown.cars[index];
         if (!car) return;
         car.position.set(x, readHeight(x, z), z);
         car.rotation.setFromAxisAngle(up, yaw).multiply(turnB.setFromAxisAngle(zAxis, roll));
+        if (body !== undefined) car.body = body;
+        if (paint !== undefined) car.paint = paint;
     });
 }

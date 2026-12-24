@@ -12,6 +12,24 @@
     line-height: 1;
     text-shadow: 0 1px 6px rgb(8 10 10 / 75%);
 }
+/* A long name is cut with an ellipsis, on its one line, and what stands beside
+   it keeps its size. Only its own letters are clipped, never their shadow: that
+   has the room of the padding. */
+.chase-name,
+.chase-row-name,
+.chase-over-name {
+    --shade: 10px;
+    overflow-x: clip;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chase-name {
+    display: inline-block;
+    box-sizing: content-box;
+    max-width: calc(var(--unit) * 14);
+    padding: 0 var(--shade);
+    margin: 0 calc(var(--shade) * -1);
+}
 .chase-board {
     position: absolute;
     left: calc(var(--unit) * 2);
@@ -44,10 +62,13 @@
 .chase-row-name {
     position: relative;
     flex: 1;
-    padding-left: calc(var(--unit) * 0.7);
+    min-width: 0;
+    margin-left: calc(var(--shade) * -1);
+    padding: 0 calc(var(--unit) * 0.7) 0 calc(var(--unit) * 0.7 + var(--shade));
 }
 .chase-row-time {
     position: relative;
+    flex: none;
     font-variant-numeric: tabular-nums;
 }
 /* The storm's mark, in whatever paint stands behind it. */
@@ -61,6 +82,7 @@
 }
 .chase-row-rate {
     position: relative;
+    flex: none;
     display: none;
     width: calc(var(--unit) * 1.5);
     height: calc(var(--unit) * 1.5);
@@ -75,6 +97,7 @@
 }
 .chase-speaks {
     position: relative;
+    flex: none;
     display: none;
     height: 0.82em;
 }
@@ -189,6 +212,10 @@
         scale: 1.5;
         opacity: 0;
     }
+}
+.chase-big .chase-name {
+    /* Beside "You slammed", and never narrower than a short name is. */
+    max-width: max(calc(var(--unit) * 10.6), min(calc(var(--unit) * 20), calc(100% - var(--unit) * 19)));
 }
 .chase-big b {
     filter: brightness(1.35) saturate(1.05);
@@ -412,12 +439,17 @@
     transition: opacity 0.3s;
 }
 .chase-over-head {
+    align-self: stretch;
     margin-bottom: calc(var(--unit) * 2.2);
     font-size: calc(var(--unit) * 9);
     font-stretch: 62%;
     font-weight: 900;
     line-height: 0.85;
     letter-spacing: -0.02em;
+}
+.chase-over-head .chase-name {
+    /* " wins" keeps its place on the line. */
+    max-width: calc(100% - 2em);
 }
 /* Everybody's score as a bar of their own paint, the winner's the longest. */
 .chase-over-row {
@@ -433,12 +465,25 @@
     font-variant-numeric: tabular-nums;
     opacity: 0.7;
 }
+/* The names have one width: as much more as the longest needs, off the bars. */
+.chase-over-board {
+    --name: calc(var(--unit) * 11);
+    --most: calc(var(--unit) * 8);
+    --bars: calc(var(--unit) * 26);
+    --gap: calc(var(--unit) * 0.7);
+    --more: clamp(0px, calc(var(--widest, 0px) + var(--gap) - var(--name)), var(--most));
+}
 .chase-over-name {
-    width: calc(var(--unit) * 11);
+    box-sizing: border-box;
+    flex: none;
+    width: calc(var(--name) + var(--more) + var(--shade));
+    margin-left: calc(var(--shade) * -1);
+    padding: 0 var(--gap) 0 var(--shade);
 }
 .chase-over-bar {
     align-self: stretch;
-    width: calc(var(--unit) * 26 * var(--share));
+    flex: none;
+    width: calc((var(--bars) - var(--more)) * var(--share));
     min-width: calc(var(--unit) * 0.4);
     transform-origin: left;
 }
@@ -681,6 +726,17 @@
     .chase-over {
         justify-content: center;
     }
+    /* The best score, mine with five digits, ends inside the page. */
+    .chase-over-row {
+        max-width: calc(100vw - var(--unit) * 5.4);
+    }
+    .chase-over-bar {
+        flex-shrink: 1;
+    }
+    /* There "wins" takes a line of its own. */
+    .chase-over-head .chase-name {
+        max-width: 100%;
+    }
 }
 
 /* By finger the thumbs hold the two lower corners (hud/Thumbs.tsx): what the
@@ -747,8 +803,9 @@
     .chase.is-touch .chase-over-head {
         margin-left: 0;
     }
-    .chase.is-touch .chase-over-bar {
-        width: calc(var(--unit) * 22 * var(--share));
+    .chase.is-touch .chase-over-board {
+        --bars: min(calc(var(--unit) * 22), calc(100vw - var(--left) - var(--right) - var(--unit) * 27));
+        --most: calc(var(--unit) * 6);
     }
     .chase.is-touch .chase-clock,
     .chase.is-touch .chase-call[data-tone="last"] {
@@ -798,6 +855,25 @@
         margin: 0 0 0.5rem max(3.5rem, calc(var(--game-inset-top-left-width, 0px) - var(--left)));
         font-size: 2.75rem;
         white-space: nowrap;
+        padding-right: calc(1rem + var(--right));
+    }
+    .chase.is-touch .chase-over-head .chase-name {
+        min-width: 0;
+        max-width: none;
+    }
+    /* In the middle of the page, or beside the board where that would lie on its scores. */
+    .chase.is-touch .chase-moment {
+        --beside: calc(max(calc(4.5rem + var(--left)), calc(var(--game-inset-top-left-width, 0px) + 0.75rem)) + var(--unit) * 16.5);
+        --edge: calc(1rem + var(--right));
+        display: grid;
+        grid-template-columns: minmax(var(--beside), 1fr) auto minmax(var(--edge), 1fr);
+        justify-items: center;
+    }
+    .chase.is-touch .chase-moment > * {
+        grid-column: 2;
+    }
+    .chase.is-touch .chase-big .chase-name {
+        max-width: min(calc(var(--unit) * 20), calc(100vw - var(--beside) - var(--edge) - var(--unit) * 18));
     }
     /* The rows have the height, and the ways out the right thumb's corner. */
     .chase.is-touch .chase-over-row,
@@ -812,11 +888,11 @@
     .chase.is-touch .chase-over-rank {
         width: 1.75rem;
     }
-    .chase.is-touch .chase-over-name {
-        width: 5.5rem;
-    }
-    .chase.is-touch .chase-over-bar {
-        width: calc((100vw - 28rem - var(--left) - var(--right)) * var(--share));
+    .chase.is-touch .chase-over-board {
+        --name: 5.5rem;
+        --bars: calc(100vw - 28rem - var(--left) - var(--right));
+        --most: min(3.5rem, calc(var(--bars) * 0.4));
+        --gap: 0.35rem;
     }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 330px) {

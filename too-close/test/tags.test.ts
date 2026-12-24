@@ -4,6 +4,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { CarMode } from "../src/car/drive";
 import { buildHud } from "../src/hud/chaseHud";
 import { Line, RoundPhase } from "../src/round/roundRecord";
+import { ChaseEvent, emit } from "../src/views/events";
 import { shown } from "../src/views/scene";
 
 beforeEach(() => {
@@ -70,4 +71,17 @@ it("says on the final board what the room gave each driver", () => {
     shown.phase = RoundPhase.Over;
     step(0.1);
     expect([...host.querySelectorAll(".chase-over-row")].map((row) => [".chase-over-name", ".chase-over-time"].map((part) => row.querySelector(part)!.textContent))).toEqual([["Bo", "2950"], ["Ash", "812"], ["Cy", "0"]]);
+});
+
+it("keeps a long name whole for a screen reader, in a box of its own that its own words stand beside", () => {
+    const long = "FearlessPelican88";
+    const [pelican, me] = [truck(long, 0, 0, 30), Object.assign(truck("Me", 1, 40, 20), { isMine: true, boost: 1 })];
+    const { step, up, host } = open([pelican, me]);
+    Object.assign(shown, { closest: pelican, mine: me });
+    step(0.5);
+    expect(up()).toEqual([`${long} is closest`]);
+    expect(host.querySelector(".chase-tag .chase-name")!.textContent).toBe(long);
+    emit({ kind: ChaseEvent.Slammed, seat: 1, by: 0 });
+    expect(host.querySelector(".chase-big")!.textContent).toBe(`${long} slammed you`);
+    expect(host.querySelector(".chase-big .chase-name")!.textContent).toBe(long);
 });

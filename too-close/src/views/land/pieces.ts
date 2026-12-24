@@ -1,4 +1,4 @@
-import { BufferGeometry, Euler, Float32BufferAttribute, Matrix4, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Euler, Float32BufferAttribute, Matrix4, Vector3 } from "three";
 
 //  Builds a thing out of pieces that stay whole when it comes apart. Every
 //  corner knows its piece's middle and when in the breaking the piece leaves.
@@ -44,42 +44,48 @@ const euler = new Euler();
 
 /** Shares the corners that are the same, so the card works each out once. */
 export function weld(geometry: BufferGeometry) {
-    const lists = Object.entries(geometry.attributes).map(([name, held]) => ({ name, size: held.itemSize, from: held.array, to: [] as number[] }));
+    const lists = Object.entries(geometry.attributes).map(([name, held]) => ({ name, size: held.itemSize, from: held.array }));
     const count = geometry.getAttribute("position").count;
     //  Each corner in whole numbers, found again by a hash of them: a text for
     //  each took a third of the land's making.
     const wide = lists.reduce((sum, { size }) => sum + size, 0);
     const whole = new Int32Array(count * wide);
+    let column = 0;
+    for (const { size, from } of lists)
+        for (let part = 0; part < size; part++, column++) for (let corner = 0, put = column; corner < count; corner++, put += wide) whole[put] = Math.round(from[corner * size + part]! * 1e4);
     const slots = new Int32Array(2 ** Math.ceil(Math.log2(count * 2 + 2)));
-    const firsts: number[] = [];
-    const index: number[] = [];
-    for (let corner = 0; corner < count; corner++) {
-        let put = corner * wide;
+    const mask = slots.length - 1;
+    const firsts = new Int32Array(count);
+    const index = new Uint32Array(count);
+    let kept = 0;
+    for (let corner = 0, start = 0; corner < count; corner++, start += wide) {
         let hash = 17;
-        for (const { size, from } of lists)
-            for (let part = 0; part < size; part++) {
-                const value = Math.round((from[corner * size + part] ?? 0) * 1e4);
-                whole[put++] = value;
-                hash = Math.imul(hash ^ value, 0x01000193);
-                hash ^= hash >>> 15;
-            }
-        const isSame = (other: number) => {
-            for (let part = 0; part < wide; part++) if (whole[other * wide + part] !== whole[corner * wide + part]) return false;
-            return true;
-        };
-        let slot = (hash >>> 0) % slots.length;
-        //  A slot holds one more than the number of a corner kept.
-        for (; slots[slot]; slot = (slot + 1) % slots.length) if (isSame(firsts[slots[slot]! - 1]!)) break;
-        if (!slots[slot]) {
-            firsts.push(corner);
-            slots[slot] = firsts.length;
-            for (const { size, from, to } of lists) for (let part = 0; part < size; part++) to.push(from[corner * size + part] ?? 0);
+        for (let part = 0; part < wide; part++) {
+            hash = Math.imul(hash ^ whole[start + part]!, 0x01000193);
+            hash ^= hash >>> 15;
         }
-        index.push(slots[slot]! - 1);
+        //  A slot holds one more than the number of a corner kept.
+        let slot = hash & mask;
+        for (; slots[slot]; slot = (slot + 1) & mask) {
+            const other = firsts[slots[slot]! - 1]! * wide;
+            let part = 0;
+            while (part < wide && whole[other + part] === whole[start + part]) part++;
+            if (part === wide) break;
+        }
+        if (!slots[slot]) {
+            firsts[kept++] = corner;
+            slots[slot] = kept;
+        }
+        index[corner] = slots[slot]! - 1;
     }
     const welded = new BufferGeometry();
-    for (const { name, size, to } of lists) welded.setAttribute(name, new Float32BufferAttribute(to, size));
-    welded.setIndex(index);
+    for (const { name, size, from } of lists) {
+        const to = new Float32Array(kept * size);
+        for (let each = 0, put = 0; each < kept; each++) for (let part = 0; part < size; part++) to[put++] = from[firsts[each]! * size + part]!;
+        welded.setAttribute(name, new BufferAttribute(to, size));
+    }
+    //  Short numbers where they reach, as three.js picks them.
+    welded.setIndex(new BufferAttribute(kept <= 65535 ? new Uint16Array(index) : index, 1));
     return welded;
 }
 
@@ -116,7 +122,8 @@ export class Builder {
         this.facing.push(nx, ny, nz);
         this.uv.push(u, v);
         this.tint.push(tint[0], tint[1], tint[2], skin);
-        this.pivot.push(...this.middle);
+        const { middle } = this;
+        this.pivot.push(middle[0], middle[1], middle[2], middle[3]);
     }
     /** A flat face, its corners in turn, each with its u and v. */
     face(corners: readonly (readonly [number, number, number, number, number])[], tint: Tint, skin: Skin, isBoth = false) {

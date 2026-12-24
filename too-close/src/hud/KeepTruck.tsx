@@ -1,26 +1,21 @@
 import { sendCommand, useWorld, useWorldRead } from "@spawnite/engine";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { trucks } from "../car/trucks";
-import { readMyPaint } from "../round/roundRecord";
+import { readMyCar, readMyStanding } from "../round/roundRecord";
+import { readKeptTruck } from "./keptTruck";
 
-const key = "too-close-truck";
-
-/** The truck this tab drove last, asked for in each room it comes to: a quick
- *  match is another room, and so is the lobby again. */
+/** Asks for the truck its player chose last with each car this page gets: a quick match is another room, and so is
+ *  the lobby again, and who comes back late has a new car on the same world. A paint somebody has there is refused,
+ *  and the free one the room gave stays. */
 export function KeepTruck() {
     const world = useWorld();
-    const paint = useWorldRead(readMyPaint);
-    const hasAsked = useRef(false);
+    const car = useWorldRead(readMyCar);
     useEffect(() => {
-        if (paint < 0) return;
-        try {
-            const kept = sessionStorage.getItem(key);
-            if (hasAsked.current) sessionStorage.setItem(key, String(paint));
-            else if (kept !== null && Number(kept) !== paint) void sendCommand(world, trucks.commands.keepTruck, { paint: Number(kept) });
-        } catch {
-            //  A browser that keeps nothing gives the first free truck.
-        }
-        hasAsked.current = true;
-    }, [paint, world]);
+        const mine = car && readMyStanding(world);
+        if (!mine) return;
+        const { body, paint } = readKeptTruck();
+        if (body >= 0 && body !== mine.body) void sendCommand(world, trucks.commands.chooseBody, { body });
+        if (paint >= 0 && paint !== mine.paint) void sendCommand(world, trucks.commands.choosePaint, { paint });
+    }, [car, world]);
     return null;
 }

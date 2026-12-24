@@ -1,68 +1,46 @@
 import { isPhone } from "../phone";
 import { forFilm } from "../film";
+import { readFile } from "../load/file";
+import { startJob } from "../load/jobs";
+import type { PackedMesh, PackedModel } from "./carFile";
 import {
     BufferAttribute,
     InstancedBufferGeometry,
-    LinearMipmapLinearFilter,
-    NoColorSpace,
     RepeatWrapping,
-    Texture,
-    TextureLoader,
+    type Texture,
 } from "three/webgpu";
+import { loadImageTexture } from "@spawnite/engine";
 
-//  The shapes model/build.py writes: one file a body, its corners packed.
+//  The shapes model/build.py writes, read off the page's thread (carFile.ts).
 
-interface Head {
-    meshes: Record<string, { corners: number; index: number }>;
-    neck?: [number, number, number];
-    mast?: [number, number, number];
-}
-
-export interface CarModel extends Omit<Head, "meshes"> {
+export interface CarModel extends Omit<PackedModel, "meshes"> {
     meshes: Record<string, InstancedBufferGeometry>;
 }
 
-const reach = 4;
+const readBody = async (address: string) => {
+    const packed = await readFile(address);
+    return packed && startJob("model", packed);
+};
+/** Files asked for ahead of the scene that wants them, each handed out once. */
+const early = new Map<string, Promise<PackedModel | undefined>>();
+/** Starts on bodies the first scene is sure to want. */
+export function askEarly(addresses: readonly string[]) {
+    if (typeof Worker !== "undefined") for (const address of addresses) early.set(address, readBody(address));
+}
 
-/** Reads a packed body: numbers in columns, each a step from the one before. */
 export async function loadModel(address: string): Promise<CarModel> {
-    const packed = (await fetch(address)).body;
-    if (!packed) throw new Error(`${address} is empty.`);
-    const file = new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-    const line = file.indexOf(10);
-    const { meshes, ...rest } = JSON.parse(new TextDecoder().decode(file.subarray(0, line))) as Head;
-    const made: CarModel = { ...rest, meshes: {} };
-    let from = line + 1;
-    for (const [name, { corners, index }] of Object.entries(meshes)) {
-        /** `count` columns into every `count`th number of a list. */
-        const read = <List extends Float32Array | Uint8Array>(into: List, count: number, wide: number, scale: number) => {
-            for (let each = 0; each < count; each++) {
-                let sum = 0;
-                for (let corner = 0; corner < corners; corner++) {
-                    const step = (file[from + corner] ?? 0) + (wide > 1 ? (file[from + corners + corner] ?? 0) * 256 : 0);
-                    sum += step & 1 ? -(step + 1) / 2 : step / 2;
-                    //  A one-byte step wraps round.
-                    into[corner * count + each] = (wide > 1 ? sum : scale < 1 ? (sum << 24) >> 24 : sum & 255) * scale;
-                }
-                from += corners * wide;
-            }
-            return into;
-        };
+    const asked = early.get(address) ?? readBody(address);
+    early.delete(address);
+    const read = await asked;
+    if (!read) throw new Error(`${address} was not read.`);
+    const made: CarModel = { ...read, meshes: {} };
+    for (const [name, { index, ...lists }] of Object.entries(read.meshes)) {
         const geometry = new InstancedBufferGeometry();
-        geometry.setAttribute("position", new BufferAttribute(read(new Float32Array(corners * 3), 3, 2, reach / 16383), 3));
-        geometry.setAttribute("normal", new BufferAttribute(read(new Float32Array(corners * 3), 3, 1, 1 / 127), 3));
-        geometry.setAttribute("uv", new BufferAttribute(read(new Float32Array(corners * 2), 2, 2, 1 / 16383), 2));
-        geometry.setAttribute("tone", new BufferAttribute(read(new Uint8Array(corners * 4), 4, 1, 1), 4, true));
-        geometry.setAttribute("make", new BufferAttribute(read(new Uint8Array(corners * 4), 4, 1, 1), 4, true));
-        const order = new Uint32Array(index);
-        let top = 0;
-        for (let k = 0; k < index; k++) {
-            const at = top - ((file[from + k] ?? 0) + (file[from + index + k] ?? 0) * 256 + (file[from + index * 2 + k] ?? 0) * 65536);
-            order[k] = at;
-            if (at === top) top++;
+        for (const [key, list] of Object.entries(lists)) {
+            const isByte = list instanceof Uint8Array;
+            geometry.setAttribute(key, new BufferAttribute(list, isByte ? 4 : key === "uv" ? 2 : 3, isByte));
         }
-        from += index * 3;
-        geometry.setIndex(new BufferAttribute(order, 1));
+        geometry.setIndex(new BufferAttribute(index, 1));
         geometry.instanceCount = 0;
         made.meshes[name] = geometry;
     }
@@ -71,46 +49,39 @@ export async function loadModel(address: string): Promise<CarModel> {
 
 /** A sheet of plain numbers, its first row at the top. */
 export function loadSheet(address: string, isTiled = false): Texture {
-    const sheet = new TextureLoader().load(address);
-    sheet.colorSpace = NoColorSpace;
-    sheet.flipY = false;
+    const sheet = loadImageTexture(address, { flipY: false }).clone();
     sheet.anisotropy = forFilm(16, isTiled ? 2 : 12);
-    sheet.minFilter = LinearMipmapLinearFilter;
     if (isTiled) sheet.wrapS = sheet.wrapT = RepeatWrapping;
+    //  Unpacked, one of the bodies' is 17 MB, and only a lost card would ask for it again. So once it
+    //  is sent, an image element of the same file, which stays packed until then, takes its place.
+    sheet.onUpdate = () => {
+        const unpacked = sheet.image as unknown;
+        if (typeof ImageBitmap === "undefined" || !(unpacked instanceof ImageBitmap)) return;
+        sheet.onUpdate = null;
+        const file = new Image();
+        file.onload = () => {
+            sheet.image = file;
+            unpacked.close();
+        };
+        file.src = address;
+    };
     return sheet;
 }
 
-/** The dirt that cars, ruts and spray are drawn with. */
-export const loadGrime = () => loadSheet(isPhone ? `${import.meta.env.BASE_URL}assets/grime-small.webp` : new URL("./model/grime.webp", import.meta.url).href, true);
+let grime: Texture | undefined;
+/** The dirt that cars, ruts and spray are drawn with, one for all of them. */
+export const loadGrime = () => (grime ??= loadSheet(isPhone ? `${import.meta.env.BASE_URL}assets/grime-small.webp` : new URL("./model/grime.webp", import.meta.url).href, true));
 
 /** The plainest level's shapes of the bodies `loadModel` read: fewer triangles over the same
  *  corners, by body and then by mesh and nearness, such as "skin.small" (tools/plainCars.mjs). */
 export async function loadPlain(address: string) {
-    const packed = (await fetch(address)).body;
-    if (!packed) throw new Error(`${address} is empty.`);
-    const file = new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
-    const line = file.indexOf(10);
-    const head = JSON.parse(new TextDecoder().decode(file.subarray(0, line))) as Record<string, Record<string, number>>;
-    const orders: Record<string, Uint16Array> = {};
-    let from = line + 1;
-    for (const [body, lists] of Object.entries(head))
-        for (const [name, length] of Object.entries(lists)) {
-            const order = new Uint16Array(length);
-            let at = 0;
-            for (let k = 0; k < length; k++) {
-                at = (at + (file[from + k] ?? 0) + (file[from + length + k] ?? 0) * 256) & 65535;
-                order[k] = at;
-            }
-            from += length * 2;
-            orders[`${body}.${name}`] = order;
-        }
-    return (body: string, name: string, whole: InstancedBufferGeometry) => {
-        const order = orders[`${body}.${name}`];
-        if (!order) throw new Error(`${address} lacks ${body}.${name}. Run tools/plainCars.mjs again.`);
-        const geometry = new InstancedBufferGeometry();
-        for (const [key, list] of Object.entries(whole.attributes)) geometry.setAttribute(key, list);
-        geometry.setIndex(new BufferAttribute(order, 1));
-        geometry.instanceCount = 0;
-        return geometry;
+    const packed = await readFile(address);
+    const orders = packed && (await startJob("plain", packed));
+    if (!orders) throw new Error(`${address} was not read.`);
+    return (name: string, whole: InstancedBufferGeometry, part: number) => {
+        const order = orders[name];
+        if (!order) throw new Error(`${address} lacks ${name}. Run tools/plainCars.mjs again.`);
+        const mesh = Object.fromEntries(Object.entries(whole.attributes).map(([key, { array }]) => [key, array])) as unknown as PackedMesh;
+        return { mesh, order, part };
     };
 }

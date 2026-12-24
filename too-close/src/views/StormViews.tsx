@@ -14,6 +14,7 @@ import { setAir } from "./air";
 import { stepChase } from "./camera/chase";
 import { listenToMouse } from "./camera/look";
 import { sight } from "./sight";
+import { useWaitForStage } from "./load/waitForStage";
 import { stage } from "./stage";
 import { gouges } from "./effects/gouge";
 import { grains } from "./effects/grind";
@@ -41,6 +42,9 @@ import { readIsDriving, shown, stepShown } from "./scene";
 import { atmosphere } from "./sky";
 import { arc, stepLightning } from "./storm/lightning";
 import { createChaseSound } from "./sound/chaseSound";
+import { fieldsReady } from "./land/fieldMap";
+import { leavesReady } from "./land/sprays";
+import { noiseReady } from "./storm/noise";
 import { setStormDetail, stormUniforms } from "./storm/atmosphere";
 import { drawing } from "./level";
 import { useLevel } from "./useLevel";
@@ -107,6 +111,7 @@ export function StormViews() {
         made.enter();
         return made;
     }, [kept, isBare]);
+    useWaitForStage(() => ({ land: Promise.allSettled([leavesReady, noiseReady, fieldsReady]), trucks: carsReady }));
     useEffect(() => {
         setStormDetail(drawn.storm);
         drawing.isBare = drawn.isBare;

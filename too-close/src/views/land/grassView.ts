@@ -8,7 +8,7 @@ import { stormUniforms } from "../storm/atmosphere";
 import { readStormNoise } from "../storm/noise";
 import { readStroke, ringUniforms } from "../storm/ring";
 import { Blade, readBlades } from "./blades";
-import { holdsCrop, readNear, readTint, readWay } from "./fieldMap";
+import { areFieldsPainted, holdsCrop, readNear, readTint, readWay } from "./fieldMap";
 import { readHeightNode, readRoadOff } from "./heightNodes";
 import { byCrop, rakedHigh, readRows, readStray, readSunbreak, readSwath, readWildTint, readWindrow } from "./landView";
 import { makeCards, makeCorn, makeFlower } from "./plants";
@@ -400,7 +400,8 @@ function makeSheet(part: Laid["parts"][number], rows: number, table: ReturnType<
     const known = new Map<number, boolean>();
     /** Whether a tile's own ground grows any of this sheet's crop. */
     const grows = (x: number, z: number, half: number) => {
-        if (plant !== Plant.Corn) return true;
+        //  An answer is kept for good, so none is kept before the fields are there.
+        if (plant !== Plant.Corn || !areFieldsPainted()) return true;
         const key = Math.round(x) * 100003 + Math.round(z);
         let found = known.get(key);
         if (found === undefined) {

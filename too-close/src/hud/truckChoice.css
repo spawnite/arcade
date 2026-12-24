@@ -1,0 +1,205 @@
+/* The own truck: beside the list, level with the player's own row and as wide
+   as the button under them. The body, then the paints. */
+.line-yard {
+    position: relative;
+}
+.truck {
+    --gap: calc(var(--unit) * 0.46);
+    --tall: calc(var(--unit) * 3.8);
+    --swatch-tall: calc(var(--unit) * 2.6);
+    --ring: calc(var(--unit) * 0.26);
+    position: absolute;
+    top: calc(var(--unit) * 5.08);
+    left: calc(var(--unit) * 28.65);
+    display: grid;
+    gap: var(--gap);
+    width: calc(var(--unit) * 15.15);
+}
+.truck-body {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--tall);
+    padding: 0 calc(var(--tall) * 0.14);
+    font-size: calc(var(--tall) * 0.52);
+    background: rgb(12 15 17 / 78%);
+}
+.truck .truck-turn {
+    pointer-events: auto;
+    display: grid;
+    place-items: center;
+    width: calc(var(--tall) * 0.72);
+    height: calc(var(--tall) * 0.72);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 1.1em;
+    color: #14110c;
+    background: #f3ead9;
+    box-shadow: none;
+    cursor: pointer;
+}
+.truck-arrow {
+    width: 0.42em;
+    height: 0.6em;
+    background: currentcolor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.truck-arrow.is-back {
+    transform: scaleX(-1);
+}
+.paints {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--gap);
+}
+.paints .paint {
+    pointer-events: auto;
+    position: relative;
+    width: 100%;
+    height: var(--swatch-tall);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    cursor: pointer;
+}
+.paint-swatch {
+    position: absolute;
+    inset: 0;
+    background: var(--swatch);
+}
+.paint.is-mine .paint-swatch {
+    box-shadow:
+        inset 0 0 0 var(--ring) #f3ead9,
+        inset 0 0 0 calc(var(--ring) * 1.75) #14110c;
+}
+.paints .paint.is-taken {
+    cursor: default;
+}
+/* Its own color still, or a dimmed orange reads as the brown. */
+.is-taken .paint-swatch {
+    --ink: 0.16rem;
+    --rim: 0.28rem;
+    background:
+        linear-gradient(
+            to top right,
+            transparent calc(50% - var(--rim)),
+            #f3ead9 calc(50% - var(--rim)) calc(50% - var(--ink)),
+            #14110c calc(50% - var(--ink)) calc(50% + var(--ink)),
+            #f3ead9 calc(50% + var(--ink)) calc(50% + var(--rim)),
+            transparent calc(50% + var(--rim))
+        ),
+        var(--swatch);
+}
+.truck :is(.paint, .truck-turn):focus-visible {
+    outline: calc(var(--unit) * 0.25) solid #fff;
+    outline-offset: calc(var(--unit) * 0.12);
+}
+/* A finger leaves the look of a hover behind on what comes up under it. */
+@media (hover: hover) {
+    .truck .truck-turn:hover {
+        background: #fff;
+    }
+    .paints .paint:not(.is-taken):hover {
+        filter: brightness(1.12);
+    }
+}
+/* Two columns of people take more of the width. A tall window has none to give. */
+@media (min-aspect-ratio: 1/1) {
+    .line:not(.is-touch) .line-crew.is-many + .truck {
+        left: calc(var(--unit) * 39.65);
+    }
+}
+@media (max-aspect-ratio: 1/1) {
+    .line:not(.is-touch) .line-crew.is-many {
+        width: calc(var(--unit) * 27);
+    }
+}
+
+/* By finger both choices stand together: upright at the foot, where a thumb is. */
+.line.is-touch .line-yard {
+    position: static;
+    align-self: stretch;
+}
+.is-touch .truck {
+    --gap: 0.25rem;
+    --tall: 2.75rem;
+    --swatch-tall: 2.75rem;
+    --ring: 0.25rem;
+    top: auto;
+    left: calc(var(--unit) * 5 + var(--left));
+    right: calc(var(--unit) * 5 + var(--right));
+    bottom: calc(0.5rem + var(--under));
+    width: auto;
+}
+.is-touch .truck-body {
+    padding: 0;
+    font-size: 1.15rem;
+}
+.is-touch .truck .truck-turn {
+    width: 3.5rem;
+    height: 100%;
+}
+/* On its side in the corner beside the name: the truck stands free below it. */
+@media (min-aspect-ratio: 1/1) {
+    .line.is-touch .truck {
+        top: calc(0.6rem + var(--top));
+        left: auto;
+        right: calc(1rem + var(--right));
+        height: max-content;
+        width: 17.75rem;
+    }
+}
+
+/* Why the paint is another than the one chosen last, on the ground the name stands on: under the paints, and over the
+   truck's name where the block stands at a phone's foot. */
+.paints-say {
+    margin: 0;
+    padding: calc(var(--unit) * 0.4) calc(var(--unit) * 0.6);
+    font-size: calc(var(--unit) * 1.35);
+    font-weight: 700;
+    line-height: 1.2;
+    background: rgb(12 15 17 / 78%);
+}
+.paints-say span {
+    white-space: nowrap;
+}
+.is-touch .paints-say {
+    position: absolute;
+    top: calc(100% + var(--gap));
+    left: 0;
+    right: 0;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.95rem;
+    line-height: 1.15rem;
+    white-space: nowrap;
+}
+@media (max-aspect-ratio: 1/1) {
+    .is-touch .paints-say {
+        top: auto;
+        bottom: calc(100% + var(--gap));
+    }
+    .line.is-touch:has(.paints-say) {
+        --foot: calc(11.05rem + var(--under));
+    }
+}
+/* Never on a button: the smallest phones have no room for it beside a full lobby, and lower windows have none at all. */
+@media (max-aspect-ratio: 1/1) and (max-height: 600px) {
+    .line.is-touch:has(.is-many) {
+        --foot: calc(9.25rem + var(--under));
+    }
+    .line.is-touch:has(.is-many) .paints-say {
+        display: none;
+    }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 552.98px) {
+    .line.is-touch .paints-say {
+        display: none;
+    }
+}

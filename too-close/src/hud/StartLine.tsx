@@ -15,14 +15,14 @@ import {
 import { findController, type Entity } from "@spawnite/engine/core";
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { game } from "../game";
-import { room } from "../room";
+import { mostPlayers, room } from "../room";
 import { driving } from "../car/inputs";
-import { trucks } from "../car/trucks";
 import { quickMatch } from "../round/quick";
 import { rounds } from "../round/rounds";
 import { findRound, isQueued, Line, QuickState, RoundTrait, StandingTrait, standings } from "../round/roundRecord";
 import { readPaint } from "../views/car/paints";
 import { useHoldButton } from "./byFinger";
+import { TruckChoice } from "./TruckChoice";
 import "./startLine.css";
 
 /** What the line shows, or nothing while nobody stands on it. */
@@ -95,7 +95,6 @@ interface Person {
 }
 
 function Row({ person: { car, name, paint, isMine }, isHost }: { person: Person; isHost: boolean }) {
-    const world = useWorld();
     const isSpeaking = useSpeaking(useWorldRead(useCallback((world: World) => findController(world, car), [car])));
     return (
         <li className={`line-row${isMine ? " is-mine" : ""}${isSpeaking ? " is-speaking" : ""}`} style={{ "--paint": readPaint(paint) } as CSSProperties}>
@@ -104,18 +103,6 @@ function Row({ person: { car, name, paint, isMine }, isHost }: { person: Person;
                 <Icon name="mic" />
             </span>
             {isHost ? <span className="line-row-host">Host</span> : null}
-            {isMine
-                ? ([-1, 1] as const).map((step) => (
-                      <Button
-                          key={step}
-                          className="line-turn"
-                          label={step < 0 ? "Last car" : "Next car"}
-                          onPress={() => void sendCommand(world, trucks.commands.chooseTruck, { step })}
-                      >
-                          <span className={`line-arrow${step < 0 ? " is-back" : ""}`} />
-                      </Button>
-                  ))
-                : null}
         </li>
     );
 }
@@ -141,6 +128,16 @@ const Choice = ({ says, children }: { says: string; children: ReactNode }) => (
     </div>
 );
 
+/** How a search goes. */
+const Search = ({ quick, searched }: { quick: string; searched: number }) => (
+    <p className="line-wait line-search" role="status">
+        {quick === QuickState.Stopping ? "Leaving the queue" : quick === QuickState.Found ? "Match found, joining" : "Finding players"}{" "}
+        <b>
+            {Math.floor(searched / 60)}:{String(searched % 60).padStart(2, "0")}
+        </b>
+    </p>
+);
+
 /** How long a press shows as taken before the room's own word is here. */
 const pressedMs = 1500;
 
@@ -156,14 +153,10 @@ function Ways({ quick, searched, maker, hasDrivers, isPrivate, setPrivate }: { q
         else setPressed(false);
     };
     if (isQueued(quick) || isPressed) {
-        const seconds = `${Math.floor(searched / 60)}:${String(searched % 60).padStart(2, "0")}`;
-        const isFound = quick === QuickState.Found;
         return (
             <>
-                <p className="line-wait" role="status">
-                    {quick === QuickState.Stopping ? "Leaving the queue" : isFound ? "Match found, joining" : "Finding players"} <b>{seconds}</b>
-                </p>
-                {maker || isFound || quick === QuickState.Stopping ? null : (
+                <Search quick={quick} searched={searched} />
+                {maker || quick === QuickState.Found || quick === QuickState.Stopping ? null : (
                     <Button className="line-button" onPress={() => void sendCommand(world, quickMatch.commands.cancel, {})}>
                         <Mark of="cross" /> Cancel
                     </Button>
@@ -174,7 +167,9 @@ function Ways({ quick, searched, maker, hasDrivers, isPrivate, setPrivate }: { q
     if (maker)
         return (
             <Choice says={hasDrivers ? "computer drivers fill the open cars" : "no computer drivers"}>
-                <p className="line-wait">Waiting for {maker} to start</p>
+                <p className="line-wait">
+                    Waiting for <span className="line-name">{maker}</span> to start
+                </p>
             </Choice>
         );
     if (isPrivate || quick === QuickState.None)
@@ -234,33 +229,39 @@ export function StartLine({ isTouch }: { isTouch: boolean }) {
     }, [isAway]);
     if (!line) return null;
     const { isQuick, quick, hasDrivers, searched, maker, paint, people, host } = line;
-    const canAsk = !isQuick && (canInvite || import.meta.env.DEV);
+    const canAsk = !isQuick && people.length < mostPlayers && (canInvite || import.meta.env.DEV);
     const rows = Math.max(leastRows, people.length + (canAsk ? 1 : 0));
+    //  A phone's own row and its invite can share a line: the rest go under them, two or three in one.
+    const rest = rows - (canAsk ? 2 : 1);
+    const lines = { "--rows": rows, "--pairs": Math.ceil(rows / 2), "--rest": rest, "--halves": Math.ceil(rest / 2), "--thirds": Math.ceil(rest / 3) };
     return (
         <div className={`line${isTouch ? " is-touch" : ""}`} style={{ "--paint": paint } as CSSProperties}>
             <Logo />
             <p className="line-rule">The closest car scores most. Too close and it takes you.</p>
-            <p className="line-count">
-                {isPrivate ? "Private lobby, players" : "Players"} {people.length}/{room.maxPlayers}
-            </p>
-            <ul className={`line-crew${rows > (isTouch ? 5 : 7) ? " is-many" : ""}`} style={{ "--rows": rows } as CSSProperties}>
-                {people.map((person) => (
-                    <Row key={person.car} person={person} isHost={person.seat === host} />
-                ))}
-                {Array.from({ length: rows - people.length }, (_, index) =>
-                    index === 0 && canAsk ? (
-                        <li key="ask" className="line-row is-ask">
-                            <Button className="line-ask" onPress={() => void openInvites()}>
-                                <span className="line-plus">+</span> Invite friends
-                            </Button>
-                        </li>
-                    ) : (
-                        <li key={index} className="line-row is-open">
-                            Open
-                        </li>
-                    ),
-                )}
-            </ul>
+            <div className="line-yard">
+                <p className="line-count">
+                    {isPrivate ? "Private lobby, players" : "Players"} {people.length}/{mostPlayers}
+                </p>
+                <ul className={`line-crew${rows > (isTouch ? 5 : 7) ? " is-many" : ""}`} style={lines as CSSProperties}>
+                    {people.map((person) => (
+                        <Row key={person.car} person={person} isHost={person.seat === host} />
+                    ))}
+                    {Array.from({ length: rows - people.length }, (_, index) =>
+                        index === 0 && canAsk ? (
+                            <li key="ask" className="line-row is-ask">
+                                <Button className="line-ask" onPress={() => void openInvites()}>
+                                    <span className="line-plus">+</span> Invite friends
+                                </Button>
+                            </li>
+                        ) : (
+                            <li key={index} className="line-row is-open">
+                                Open
+                            </li>
+                        ),
+                    )}
+                </ul>
+                <TruckChoice />
+            </div>
             <div className="line-does">
                 {isQuick ? (
                     <p className="line-wait" role="status">

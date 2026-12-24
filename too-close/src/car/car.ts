@@ -103,7 +103,7 @@ export const yawToRotation = (yaw: number, into: Quaternion) =>
 export function spawnCar(
     step: AuthoritativeStep | JoinStep,
     place: { x: number; z: number; yaw: number },
-    standing: { seat: number; name: string; paint: number; isPerson: boolean },
+    standing: { seat: number; name: string; paint: number; body: number; isPerson: boolean },
 ): Entity {
     const state = makeCarState(place.x, place.z, place.yaw);
     return spawn(step, {

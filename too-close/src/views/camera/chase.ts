@@ -432,8 +432,10 @@ function placeOnLine(camera: PerspectiveCamera, share: number) {
     const wide = high - low;
     const isTall = camera.aspect < 1;
     const back = Math.max(7.4, isTall ? (wide + 3.4) / (1.35 * camera.aspect) : 2 + (wide + 2.6) / 0.76);
+    //  In a squarer window, a tablet's too, that inside is nearer the middle.
+    const aside = Math.max(0, 1.65 - camera.aspect) * 0.5 * back;
     const drift = Math.sin(shown.clock * 0.17);
-    lineEye.set((isTall ? (low + high) / 2 : high + 1.3 - (back - 2) * 0.69) + drift * 0.35, 0, z + back);
+    lineEye.set((isTall ? (low + high) / 2 : high + 1.3 - (back - 2) * 0.69 + aside) + drift * 0.35, 0, z + back);
     lineEye.y = readHeight(lineEye.x, lineEye.z) + 1.25 + wide * 0.09;
     //  In a tall window the words stand over the trucks.
     lineLook.set(lineEye.x - (isTall ? 0 : 0.8), lineEye.y + (isTall ? 2.7 : 1.35 - wide * 0.012) + drift * 0.05, lineEye.z - 10);

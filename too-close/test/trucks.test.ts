@@ -1,21 +1,21 @@
 // @vitest-environment node
-import { holdInput, readControlled, readGameSeconds, requirePlayerId, sendCommand, setTrait, type World } from "@spawnite/engine/core";
-import { startTestRoom, type TestPage, type TestRoom } from "@spawnite/room/testing";
+import { holdInput, readControlled, readGameSeconds, requirePlayerId, requireRoomId, sendCommand, setTrait, type World } from "@spawnite/engine/core";
+import { createTestQueue, startTestRoom, type TestPage, type TestRoom } from "@spawnite/room/testing";
 import { expect, it, onTestFinished } from "vitest";
 import { CarTrait, HornTrait } from "../src/car/car";
 import { driving } from "../src/car/inputs";
+import { bodyItems, paintItems } from "../src/car/items";
 import { hornMost, trucks } from "../src/car/trucks";
 import { game } from "../src/game";
-import { findRound, Line, lineSeconds, readMyPaint, readySeconds, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
+import { findRound, Line, lineSeconds, readMyStanding, readySeconds, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
 import { rounds } from "../src/round/rounds";
-import { paints } from "../src/views/car/paints";
 
 const open = async () => {
     const room = await startTestRoom({ game, privateRoom: { leaderPlayerId: requirePlayerId("Ada") } });
     onTestFinished(() => room.close());
     return room;
 };
-const { throttle, steer, drift, horn } = driving.inputs;
+const { throttle, drift, horn } = driving.inputs;
 const roundOf = (world: World) => findRound(world)!.get(RoundTrait)!;
 const paintsOf = (world: World) => world.query(StandingTrait).map((car) => car.get(StandingTrait)!.paint);
 const carOf = (room: TestRoom, page: TestPage) => readControlled(room.world, page.player, CarTrait)[0]!;
@@ -27,7 +27,8 @@ const placeOf = (room: TestRoom, page: TestPage) => {
     const { position, yaw } = carOf(room, page).get(CarTrait)!;
     return [position.x, position.z, yaw];
 };
-const choose = async (room: TestRoom, page: TestPage, step: number) => await room.playUntil(sendCommand(page.world, trucks.commands.chooseTruck, { step }));
+const wearPaint = async (room: TestRoom, page: TestPage, paint: number) => await room.playUntil(sendCommand(page.world, trucks.commands.choosePaint, { paint }));
+const takeBody = async (room: TestRoom, page: TestPage, body: number) => await room.playUntil(sendCommand(page.world, trucks.commands.chooseBody, { body }));
 const start = async (room: TestRoom, page: TestPage) => {
     await room.playUntil(sendCommand(page.world, rounds.commands.start, {}));
     await room.play(0.3);
@@ -39,54 +40,67 @@ const tap = async (room: TestRoom, page: TestPage, input: typeof horn) => {
     await room.play(0.05);
 };
 
-it("changes a truck on the line to the next one nobody has, and keeps it", async () => {
+it("wears any body in any paint nobody else has, until the count", async () => {
     const room = await open();
     const [ada, bea] = await room.joinPages([{ name: "Ada" }, { name: "Bea" }]);
     await room.play(0.5);
-    //  Which of the first two is whose is the order they came in.
-    await room.playUntil(sendCommand(ada.world, trucks.commands.keepTruck, { paint: 5 }));
-    await room.playUntil(sendCommand(bea.world, trucks.commands.keepTruck, { paint: 1 }));
-    await room.playUntil(sendCommand(ada.world, trucks.commands.keepTruck, { paint: 0 }));
     const stood = placeOf(room, ada);
-
-    //  Past Bea's, and round to the last one the other way.
-    expect(await choose(room, ada, 1)).toMatchObject({ status: "accepted" });
-    await room.play(0.3);
-    expect(readMyPaint(ada.world)).toBe(2);
-    await choose(room, ada, -1);
-    await choose(room, ada, -1);
-    await room.play(0.3);
-    expect(readMyPaint(ada.world)).toBe(paints.length - 1);
+    expect(await wearPaint(room, bea, 6)).toMatchObject({ status: "accepted" });
+    for (const body of bodyItems.keys())
+        for (const paint of [5, 11]) {
+            expect(await takeBody(room, ada, body)).toMatchObject({ status: "accepted" });
+            expect(await wearPaint(room, ada, paint)).toMatchObject({ status: "accepted" });
+            await room.play(0.2);
+            expect(readMyStanding(ada.world)).toMatchObject({ body, paint });
+        }
+    //  Bea's stays hers, and Ada keeps both of her own.
+    expect(await wearPaint(room, ada, 6)).toMatchObject({ status: "refused", reason: "taken" });
+    expect(standingOf(room, ada)).toMatchObject({ body: 2, paint: 11 });
+    expect(await takeBody(room, bea, 2)).toMatchObject({ status: "accepted" });
     expect(placeOf(room, ada)).toEqual(stood);
-
-    //  The keys that steer choose here, once a press.
-    holdInput(bea, steer, 1);
-    await room.play(1);
-    holdInput(bea, steer, 0);
-    await room.play(0.1);
-    expect(readMyPaint(bea.world)).toBe(2);
 
     await start(room, ada);
     await room.play(1);
     const worn = paintsOf(room.world);
     expect(new Set(worn).size).toBe(8);
-    expect([standingOf(room, ada).paint, standingOf(room, bea).paint]).toEqual([paints.length - 1, 2]);
+    expect([standingOf(room, ada), standingOf(room, bea)]).toMatchObject([{ body: 2, paint: 11 }, { body: 2, paint: 6 }]);
     //  The count has begun: no more of it.
-    expect(await choose(room, ada, 1)).toMatchObject({ status: "refused", reason: "round-running" });
-    holdInput(bea, steer, -1);
+    expect(await wearPaint(room, ada, 1)).toMatchObject({ status: "refused", reason: "round-running" });
+    expect(await takeBody(room, ada, 0)).toMatchObject({ status: "refused", reason: "round-running" });
     await room.play(readySeconds);
     expect(roundOf(room.world).phase).toBe(RoundPhase.Storm);
     expect(paintsOf(room.world)).toEqual(worn);
+    //  Computer drivers come in a mix.
+    const driven = room.world.query(StandingTrait).map((car) => car.get(StandingTrait)!).filter((each) => !each.isPerson);
+    expect(new Set(driven.map(({ body }) => body)).size).toBe(bodyItems.length);
 });
 
-it("takes a truck along to another room while nobody there has it", async () => {
+it("lets who comes into a running storm choose until they drive, but no paint a computer driver wears", async () => {
+    const storm = await startTestRoom({ game, queue: createTestQueue(), kind: "quick", roomId: requireRoomId("storm") });
+    onTestFinished(() => storm.close());
+    await storm.joinPage({ name: "Ada" });
+    await storm.playUntil(() => roundOf(storm.world).phase === RoundPhase.Storm, { maxSeconds: 12 });
+    const bea = await storm.joinPage({ name: "Bea" });
+    await storm.play(0.5);
+    const { paint: driven } = storm.world.query(StandingTrait).map((car) => car.get(StandingTrait)!).find((each) => !each.isPerson)!;
+    const free = [...paintItems.keys()].find((paint) => !paintsOf(storm.world).includes(paint))!;
+    expect(await wearPaint(storm, bea, driven)).toMatchObject({ status: "refused", reason: "taken" });
+    expect(await wearPaint(storm, bea, free)).toMatchObject({ status: "accepted" });
+    expect(await takeBody(storm, bea, 2)).toMatchObject({ status: "accepted" });
+    expect(standingOf(storm, bea)).toMatchObject({ body: 2, paint: free });
+    holdInput(bea, throttle, 1);
+    await storm.play(1);
+    expect(await takeBody(storm, bea, 0)).toMatchObject({ status: "refused", reason: "round-running" });
+});
+
+it("gives a paint two ask for at once to one of them", async () => {
     const room = await open();
     const [ada, bea] = await room.joinPages([{ name: "Ada" }, { name: "Bea" }]);
-    const keep = async (page: TestPage, paint: number) => await room.playUntil(sendCommand(page.world, trucks.commands.keepTruck, { paint }));
-    expect(await keep(ada, 7)).toMatchObject({ status: "accepted" });
-    expect(await keep(bea, 7)).toMatchObject({ status: "refused", reason: "taken" });
-    expect(standingOf(room, ada).paint).toBe(7);
-    expect(standingOf(room, bea).paint).toBeLessThan(2);
+    await room.play(0.5);
+    const asked = [ada, bea].map((page) => sendCommand(page.world, trucks.commands.choosePaint, { paint: 7 }));
+    const said = await room.playUntil(Promise.all(asked));
+    expect(said.map(({ status }) => status).sort()).toEqual(["accepted", "refused"]);
+    expect(new Set(paintsOf(room.world)).size).toBe(2);
 });
 
 it("sounds a horn on the line with Space, anywhere with H, three times a second at most", async () => {
