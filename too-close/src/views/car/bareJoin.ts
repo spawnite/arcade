@@ -1,6 +1,7 @@
 import { axleFront, axleRear, litCode } from "./carShape";
 import type { PackedMesh } from "./carFile";
 import type { Fit } from "./carSkin";
+import { readStrip } from "./fitName";
 
 //  A whole truck's corners in one list, for bareCar.ts. No three.js here: a
 //  worker runs this (load/load.worker.ts).
@@ -39,6 +40,7 @@ export interface BarePiece {
 function joinPieces(pieces: readonly BarePiece[], fit: Fit, foot: Foot) {
     const lists = { position: [] as number[], normal: [] as number[], uv: [] as number[], tone: [] as number[], make: [] as number[], ink: [] as number[] };
     const order: number[] = [];
+    const strip = readStrip(fit.name);
     let made = 0;
     for (const { mesh, order: array, part } of pieces) {
         const { position: place, normal, uv: sheet, tone, make } = mesh;
@@ -106,7 +108,7 @@ function joinPieces(pieces: readonly BarePiece[], fit: Fit, foot: Foot) {
                         gloss = 1;
                         if (code === 2) {
                             kind = ink.name;
-                            write = [x / fit.name[1] + 0.5, (y - fit.name[0]) / (fit.name[1] * 0.228) + 0.5, 0];
+                            write = [x / strip.wide + 0.5, (y - strip.high) / strip.tall + 0.5, 0];
                         }
                     } else {
                         const far = Math.hypot(y, z);

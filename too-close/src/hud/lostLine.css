@@ -1,0 +1,41 @@
+/* Over whatever stands there: nothing on the screen is worth more while the room is not heard. */
+.lost-line {
+    position: absolute;
+    left: 50%;
+    top: 36%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    padding: 0.6rem 1rem;
+    background: rgb(12 14 14 / 88%);
+    color: #f5ecdc;
+    font-family: "Archivo", "Arial Narrow", sans-serif;
+    font-stretch: 74%;
+    font-size: clamp(1.25rem, 2.2vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    text-wrap: balance;
+    pointer-events: none;
+}
+/* On a phone the list of my tornado reaches down so far, whatever the screen's height: under it, since my own place can be its
+   last line. On its side between the stick and the buttons too, whose sizes are fixed. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+    .lost-line {
+        left: calc(50% - 1.2rem);
+        top: max(36%, calc(10.25rem + var(--game-inset-top, env(safe-area-inset-top, 0px))));
+        max-width: calc(100% - 22.5rem);
+        padding: 0.6rem 0.75rem;
+    }
+}
+/* Where the words need two lines they need no more room than this. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) and (max-width: 705px) {
+    .lost-line {
+        max-width: 13rem;
+    }
+}
+@media (max-aspect-ratio: 1/1) and (max-width: 600px) {
+    .lost-line {
+        top: max(36%, calc(16rem + var(--game-inset-top, env(safe-area-inset-top, 0px))));
+    }
+}

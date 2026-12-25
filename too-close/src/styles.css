@@ -44,6 +44,30 @@ html {
     opacity: 0 !important;
 }
 
+/*  Under a match's mode stands what it is about, on a line of its own. */
+[data-loading-tagline] {
+    white-space: pre-line;
+}
+/*  It is the one thing to read there, so it is as large as a room's width away from a big screen asks for. */
+:root[data-arrival] [data-loading-tagline] {
+    max-width: none;
+    font-size: clamp(1rem, 1.9vw, 2.25rem);
+    line-height: 1.4;
+    color: #f5ecdc;
+}
+@media (orientation: landscape) {
+    :root[data-arrival] [data-loading-tagline] {
+        font-size: clamp(1.25rem, 1.9vw, 2.25rem);
+    }
+}
+/*  The mode in the color of the bar, and what it is about in that of the headline. The engine sets the words into a span of
+    its own as it takes the page's first picture over. */
+:root[data-arrival*="Match found"] [data-loading-tagline]::first-line,
+:root[data-arrival*="Match found"] [data-loading-tagline] span::first-line {
+    font-weight: 700;
+    color: #ffb03a;
+}
+
 /*  The engine fades from the words of the page's first picture to the screen's own. On a page that was moved they are the
     same, and what it takes for the first ones is the game's name. */
 [data-loading-notice-on-cover] :is([data-loading-name], [data-loading-tagline]) span {

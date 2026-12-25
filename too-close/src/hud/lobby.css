@@ -148,6 +148,10 @@
     height: 100%;
     object-fit: cover;
 }
+/* Open, it grows over the truck's own block on a phone held upright, whose words would show through. */
+.lob-modes {
+    background: rgb(12 15 17);
+}
 .lob-modes > * + * {
     border-top: max(1px, calc(var(--unit) * 0.12)) solid var(--rule);
 }
@@ -674,9 +678,9 @@
     padding: 0 0.9rem;
     font-size: 1.05rem;
 }
-/* Beside the platform's corner, on one line with it. */
+/* Beside the platform's corner, on one line with it. Outside the app nobody tells its width, as in matchPhone.css. */
 .is-touch :is(.lob-logo, .lob-title) {
-    left: calc(max(4.75rem + var(--left), var(--game-inset-top-left-width, 0px) + 0.6rem));
+    left: calc(max(4.75rem + var(--left), var(--game-inset-top-left-width, 13.5rem) + 0.6rem));
     top: calc(1rem + var(--top));
     height: 2.75rem;
     align-items: center;

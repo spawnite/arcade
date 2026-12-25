@@ -25,10 +25,24 @@ it("cuts from the lobby to the truck behind dust: under half a second, and the l
     expect(seen.filter(({ cover }) => cover > 0).length / 60).toBeLessThan(0.5);
     const covered = seen.findIndex(({ cover }) => cover === 1);
     expect(covered / 60).toBeLessThanOrEqual(closesFor + 0.02);
-    expect(seen.slice(0, covered).every(({ isHeld }) => isHeld)).toBe(true);
-    expect(seen.slice(covered).some(({ isHeld }) => isHeld)).toBe(false);
+    expect(seen.slice(0, covered + 1).every(({ isHeld }) => isHeld)).toBe(true);
+    //  The picture that first shows it closed is the last of the old place.
+    expect(seen.slice(covered + 1).some(({ isHeld }) => isHeld)).toBe(false);
     //  The chase shows nothing more.
     expect(seen.every(({ moment }) => moment === Moment.None)).toBe(true);
+});
+
+it("changes nothing behind the dust before a picture has shown it closed: the first of a match is a long one", () => {
+    const state = line();
+    const { cuts } = state;
+    let isShownClosed = false;
+    for (let frame = 0; frame < 60 && state.cuts === cuts; frame++) {
+        isShownClosed = readCover(state.dust) === 1;
+        stepMoments(state, { ...base, hasPack: false }, 1 / 30);
+    }
+    expect(state.cuts).toBe(cuts + 1);
+    expect(isShownClosed).toBe(true);
+    expect(readCover(state.dust)).toBe(1);
 });
 
 it("cuts to where people drive while the match fills, and from there to the start places before anybody sees the jump", () => {
@@ -38,8 +52,9 @@ it("cuts to where people drive while the match fills, and from there to the star
     const seen = run(state, 2, {});
     const covered = seen.findIndex(({ cover }) => cover === 1);
     expect(covered / 60).toBeLessThanOrEqual(closesFor + 0.02);
-    expect(seen.slice(0, covered).every(({ isHeld }) => isHeld)).toBe(true);
-    expect(seen.slice(covered).some(({ isHeld }) => isHeld)).toBe(false);
+    expect(seen.slice(0, covered + 1).every(({ isHeld }) => isHeld)).toBe(true);
+    //  The picture that first shows it closed is the last of the old place.
+    expect(seen.slice(covered + 1).some(({ isHeld }) => isHeld)).toBe(false);
     //  Coming into such a room is no cut.
     expect(run(makeMoments(), 1, { isWarm: true }).every(({ moment, cover }) => moment === Moment.None && cover === 0)).toBe(true);
 });

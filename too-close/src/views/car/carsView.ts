@@ -59,7 +59,7 @@ import { is as part } from "./bareJoin";
 import { startJob } from "../load/jobs";
 import { makeLampGlow } from "./lampGlow";
 import { stepMirror } from "./mirror";
-import { sizeName } from "./fitName";
+import { readStrip, sizeName } from "./fitName";
 import { makeCasts } from "./casts";
 import { leaves, mayRest, springs } from "./farCars";
 import { makeFooting } from "./footing";
@@ -175,9 +175,9 @@ function makeWords(isBare: boolean) {
     const made = new CanvasTexture(canvas);
     made.flipY = !isBare;
     made.anisotropy = 8;
-    const worn = Array.from({ length: names }, () => ({ name: "", by: -1, seenAt: 0 }));
+    const worn = Array.from({ length: names }, () => ({ name: "", spread: 1, by: -1, seenAt: 0 }));
     let picture = 0;
-    const write = (cell: number, words: string, isPlate: boolean) => {
+    const write = (cell: number, words: string, isPlate: boolean, spread = 1) => {
         if (!pen) return;
         const x = (cell % 2) * 512;
         const y = from + Math.floor(cell / 2) * 128;
@@ -193,9 +193,13 @@ function makeWords(isBare: boolean) {
         pen.textAlign = "center";
         pen.textBaseline = "middle";
         //  Squeezed to the window by a third at most: past that a name is written smaller, and not as a row of slivers.
-        const fitted = isPlate ? { words, size: 74 } : sizeName(words, (some) => pen.measureText(some).width / 100, { room: 452 * 1.5, most: 104, least: 52 });
+        const fitted = isPlate ? { words, size: 74 } : sizeName(words, (some) => pen.measureText(some).width / 100, { room: 452 * spread * 1.5, most: 104, least: 52 });
         takeSize(fitted.size);
-        pen.fillText(fitted.words, x + 256, y + 70, 452);
+        pen.save();
+        pen.translate(x + 256, y + 70);
+        pen.scale(1 / spread, 1);
+        pen.fillText(fitted.words, 0, 0, 452 * spread);
+        pen.restore();
     };
     signs.forEach((words, index) => write(index, words, true));
     return {
@@ -204,8 +208,8 @@ function makeWords(isBare: boolean) {
             picture++;
         },
         /** Where the name of a truck is written, the nearest asked for first: a place it keeps until a truck that is
-         *  near enough to read has none. Sending the sheet costs a millisecond, so a far one never takes a place. */
-        name(truck: number, paint: number, name: string, far: number) {
+         *  near enough to read has none. `spread` is its strip's (`readStrip`). Sending the sheet costs a millisecond, so a far one never takes a place. */
+        name(truck: number, paint: number, name: string, spread: number, far: number) {
             let at = worn.findIndex(({ by }) => by === truck);
             if (at < 0) at = worn[paint]?.by === -1 ? paint : worn.findIndex(({ by }) => by === -1);
             if (at < 0 && far < readable) at = worn.findIndex(({ seenAt }) => seenAt < picture - 1);
@@ -213,9 +217,9 @@ function makeWords(isBare: boolean) {
             if (!place) return nameless;
             place.by = truck;
             if (far < readable) place.seenAt = picture;
-            if (place.name !== name) {
-                place.name = name;
-                write(nameCells.signs + at, name.toUpperCase(), false);
+            if (place.name !== name || place.spread !== spread) {
+                Object.assign(place, { name, spread });
+                write(nameCells.signs + at, name.toUpperCase(), false, spread);
                 made.needsUpdate = true;
             }
             return at;
@@ -225,25 +229,26 @@ function makeWords(isBare: boolean) {
 
 
 /** The bodies, and where each wears its number, plate and name (carSkin.ts). */
-const bodies = {
+export const bodies = {
     wagon: {
         model: new URL("./model/wagon.bin", import.meta.url).href,
         lines: new URL("./model/wagon.png", import.meta.url).href,
-        fit: { number: [-0.2, 0.862, 0.4], gate: [0, 0], plate: 0.828, out: [1.7, 9], name: [1.505, 0.46], wipers: { front: [[-0.5, 1.08, 0.46], [0.12, 1.08, 0.46]], rear: [0.05, 1.115, 0.42] } } as Fit,
+        fit: { number: [-0.2, 0.862, 0.4], gate: [0, 0], plate: 0.828, out: [1.7, 9], name: [1.505, 1.1, 0.105], wipers: { front: [[-0.5, 1.08, 0.46], [0.12, 1.08, 0.46]], rear: [0.05, 1.115, 0.42] } } as Fit,
     },
     pickup: {
         model: new URL("./model/pickup.bin", import.meta.url).href,
         lines: new URL("./model/pickup.png", import.meta.url).href,
-        fit: { number: [-0.05, 0.8, 0.48], gate: [0.825, 0.4], plate: 0.535, out: [1.72, 0.76], name: [1.52, 0.42], wipers: { front: [[-0.5, 1.09, 0.46], [0.12, 1.09, 0.46]], rear: [0, -9, 0] } } as Fit,
+        fit: { number: [-0.05, 0.8, 0.48], gate: [0.825, 0.4], plate: 0.535, out: [1.72, 0.76], name: [1.52, 1.04, 0.096], wipers: { front: [[-0.5, 1.09, 0.46], [0.12, 1.09, 0.46]], rear: [0, -9, 0] } } as Fit,
     },
     hatch: {
         model: new URL("./model/hatch.bin", import.meta.url).href,
         lines: new URL("./model/hatch.png", import.meta.url).href,
-        fit: { number: [-0.08, 0.86, 0.42], gate: [0, 0], plate: 0.852, out: [1.57, 9], name: [1.395, 0.4], wipers: { front: [[-0.5, 1.05, 0.4], [0.1, 1.05, 0.4]], rear: [0, 1.08, 0.34] } } as Fit,
+        fit: { number: [-0.08, 0.86, 0.42], gate: [0, 0], plate: 0.852, out: [1.57, 9], name: [1.395, 0.98, 0.091], wipers: { front: [[-0.5, 1.05, 0.4], [0.1, 1.05, 0.4]], rear: [0, 1.08, 0.34] } } as Fit,
     },
 };
 type FreeName = keyof typeof bodies;
 type BodyName = FreeName | TruckName;
+const spreads = Object.fromEntries(Object.entries({ ...bodies, ...soldTrucks }).map(([name, { fit }]) => [name, readStrip(fit.name).spread])) as Record<BodyName, number>;
 const wheel = new URL("./model/wheel.bin", import.meta.url).href;
 askEarly([...Object.values(bodies).map(({ model }) => model), wheel]);
 /** The sold trucks that stand whole in the scene that shows (`trucks/whole.ts`). Each level's scene has its own. */
@@ -1057,7 +1062,7 @@ export function createCars(isBare: boolean, onLate: (meshes: Mesh[]) => void = (
                 const color = wear.burned > 0 ? sooted.copy(paint).lerp(soot, wear.burned * 0.94) : paint;
                 const number = Math.max(0, car.paint) % numbered;
                 carRow(index, Row.Tint).set(color.r, color.g, color.b, readPaintItem(car.paint).panel);
-                const name = car.name ? words.name(car.entity, Math.max(0, car.paint), car.name, Math.sqrt(reach[order[rank]!] ?? 0)) : nameless;
+                const name = car.name ? words.name(car.entity, Math.max(0, car.paint), car.name, spreads[body], Math.sqrt(reach[order[rank]!] ?? 0)) : nameless;
                 const burn = readBoost(car.entity);
                 const ghost = readGhost(car, cars, mine, stormUniforms.eye.value);
                 const wind = car.slamAge < slam.windUp + 0.2 ? 1 : 0;

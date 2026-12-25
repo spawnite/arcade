@@ -20,6 +20,7 @@ import { stepFirstNames } from "./firstNames";
 import { makeMatchReader } from "./match";
 import { KeepArrival } from "./KeepArrival";
 import { KeepAwake } from "./KeepAwake";
+import { LostLine } from "./LostLine";
 import { KeepTruck } from "./KeepTruck";
 import { Dust } from "./Dust";
 import { Finish } from "./Finish";
@@ -141,6 +142,7 @@ export function ChaseHud() {
             <Thumbs isTouch={isTouch} isDriving={isDriving && isMine} isEnding={isEnding} />
             <KeepAwake isDriving={isTouch && isDriving} />
             <HoldWide isTouch={isTouch} />
+            <LostLine />
         </Hud>
     );
 }

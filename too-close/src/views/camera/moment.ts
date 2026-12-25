@@ -59,15 +59,16 @@ export const isLeaving = ({ way }: Dust) => way === Way.Opening;
 /** On the way to a truck that is watched the words stay: the match I look at goes on, and the picture alone changes. */
 export const isUnderWords = ({ to }: Moments) => to === At.Watched;
 
-/** Whether it is wholly closed in this picture for the first time: what is behind it changes now. */
+/** Whether what is behind it changes now. The picture before has shown it wholly closed: the first of a new place is a long
+ *  one, and would hold the dust half across the screen. */
 function stepDust(dust: Dust, isReady: boolean, seconds: number) {
     if (dust.way === Way.Clear) return false;
-    dust.age += seconds;
-    if (dust.way === Way.Closing && dust.age >= closesFor) {
+    if (dust.way === Way.Closing && readCover(dust) === 1) {
         dust.way = Way.Closed;
         dust.age = 0;
         return true;
     }
+    dust.age += seconds;
     if (dust.way === Way.Closed && dust.age >= staysFor && (isReady || dust.age >= waitsFor)) {
         dust.way = Way.Opening;
         dust.age = 0;
@@ -99,7 +100,7 @@ export const makeMoments = () => ({
     watched: -1,
     /** Seconds since that one was no more to be watched. */
     lostFor: 0,
-    /** The picture stands still: the room has moved on from what it shows, and the dust is not closed yet. */
+    /** The picture stands still: the room has moved on from what it shows, and no picture has shown the dust closed yet. */
     isHeld: false,
     /** Goes up with every change of place, for a camera to be put down anew. */
     cuts: 0,

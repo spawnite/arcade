@@ -459,7 +459,7 @@ it("says on Play who comes along, offers the private match beside it, and counts
     expect(choose).toHaveBeenCalledWith(false);
 
     lobby.rerender(draw({ isRoyale: false, people: 1, friend: null }));
-    expect([at("mode"), at("go")]).toEqual(["ChaseChange Closest to the tornado scores.", "Play"]);
+    expect([at("mode"), at("go")]).toEqual(["ChaseChange The 3 closest to the tornado score.", "Play"]);
     lobby.rerender(draw({ mayChoose: false, search: { state: "finding", seconds: 7, mayCancel: true } }));
     expect([at("mode"), at("go"), at("private")?.trim()]).toEqual(["Battle royaleFinding players", "0:07Cancel", "Private match or solo"]);
     expect(lobby.queryByRole("button", { name: /Private match or/ })).toBeNull();

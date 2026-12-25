@@ -29,14 +29,21 @@ it("leaves the first load as the engine draws it", async () => expect(await load
 it("goes on with the words the page's first picture had, whatever the phase", async () => {
     const { loadingScreen: Screen } = await load(arrivals.royale);
     render(<Screen {...props} />);
-    expect(words()).toEqual(["Match found", "Battle royale", "Loading your match"]);
+    expect(words()).toEqual(["Match found", arrivals.royale.line, "Loading your match"]);
 });
 
 it("says when the match starts once the room has said so", async () => {
     wait = "Match starts in 0:21";
     const { loadingScreen: Screen } = await load(arrivals.royale);
     render(<Screen {...props} />);
-    expect(words()).toEqual(["Match found", "Battle royale. Match starts in 0:21", "Loading your match"]);
+    expect(words()).toEqual(["Match found", "Battle royale. Match starts in 0:21\nStay near your tornado. The top 4 of 8 go on.", "Loading your match"]);
+});
+
+it("says it as well where the page before was of a version that told no goal", async () => {
+    wait = "Match starts in 0:21";
+    const { loadingScreen: Screen } = await load({ ...arrivals.royale, line: "Battle royale" });
+    render(<Screen {...props} />);
+    expect(words()[1]).toBe("Battle royale. Match starts in 0:21");
 });
 
 it("finds no match where the game could not be joined, and keeps the way out", async () => {

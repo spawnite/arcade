@@ -6,6 +6,7 @@ import { carsInAll } from "../bots/bots";
 import { game } from "../game";
 import { mostPlayers } from "../room";
 import { readTrucks } from "../royale/rules";
+import { goals } from "./says";
 import "./lobby.css";
 
 //  The lobby drawn from plain values, so every state of it can be laid side by side (lab/lobby.tsx). My truck stands in
@@ -94,7 +95,7 @@ function Logo() {
 const count = (many: number, one: string, more: string) => `${many} ${many === 1 ? one : more}`;
 
 const modes = [
-    { isRoyale: false, name: "Chase", picture: chasePicture, says: "Closest to the tornado scores.", note: `Up to ${mostPlayers} trucks` },
+    { isRoyale: false, name: "Chase", picture: chasePicture, says: goals.chase, note: `Up to ${mostPlayers} trucks` },
     { isRoyale: true, name: "Battle royale", picture: royalePicture, says: `${readTrucks()} trucks. Stay near your tornado.`, note: `${readTrucks()} trucks, 1 winner` },
 ] as const;
 /** How many trucks a match has, with the empty ones filled: more friends than the chase has trucks bring their own. */

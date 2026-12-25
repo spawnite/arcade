@@ -213,7 +213,7 @@ export function StormViews() {
             atmosphere.draw(gl as unknown as WebGPURenderer, view);
             return;
         }
-        //  Until the dust is closed the picture stays the lobby's, where the trucks stood.
+        //  Until a picture has shown the dust closed it stays the lobby's, where the trucks stood.
         if (stepWatch(world, Math.min(delta, 0.1)) && shown.frame > 0) {
             stormUniforms.moved.value.set(0, 0);
             stormUniforms.turned.value = 0;

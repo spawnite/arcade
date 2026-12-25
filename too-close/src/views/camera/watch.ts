@@ -61,7 +61,7 @@ export function stepWatch(world: World, seconds: number) {
 /** The seat the camera is on, or -1 at my own truck. */
 export const readSeat = () => (state.moment === Moment.Winner || state.moment === Moment.Board ? shown.winner : state.watched);
 export const readMoment = () => state.moment;
-/** The picture is still of what the room has left, until the dust covers it. */
+/** The picture is still of what the room has left, the first with the dust closed over it too. */
 export const readIsHeld = () => state.isHeld;
 export const readCuts = () => state.cuts;
 export const readDust = () => ({ cover: readCover(state.dust), isLeaving: isLeaving(state.dust), isUnder: isUnderWords(state) });

@@ -3,6 +3,9 @@
 //  driver reads at a glance, and `small` the one thing to know beside it: only for one who is out or at the end. A driver
 //  reads one sentence at a time (`readSlot`).
 
+import { royale } from "../royale/numbers";
+import { readGoOnOf } from "../royale/rules";
+
 export interface Says {
     big: string;
     small: string;
@@ -32,6 +35,13 @@ export const says = {
     out: (place: string, trucks: number): Says => ({ big: `You finished ${place}`, small: `out of ${trucks} trucks` }),
     outLine: (place: string, trucks: number) => `You finished ${place}${trucks > 0 ? ` of ${trucks}` : ""}`,
     outWhy: (place: string, goOn: number, next: string) => `${place} at your tornado. The top ${goOn} made ${next}.`,
+};
+
+/** What a match is about, in one breath, for whoever is on the way into it: of its first round, the only one a newcomer
+ *  gets a truck in. The final has nobody go on. */
+export const goals = {
+    royale: `Stay near your tornado. The top ${readGoOnOf(0)} of ${royale.onAStorm} go on.`,
+    chase: "The 3 closest to the tornado score.",
 };
 
 /** The one line under the clock, beside my place: the same words all the round. */

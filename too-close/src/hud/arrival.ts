@@ -1,6 +1,7 @@
 import { After, QuickState } from "../round/roundRecord";
 import { tripWays } from "../round/tripLine";
 import { isOpen } from "../round/way";
+import { goals } from "./says";
 
 //  Every move between the lobby and a match opens the page anew, on the engine's loading screen. The page that leaves
 //  keeps a note of where it goes, in this tab alone, and public/arrival.js shows it before the new page is painted.
@@ -8,15 +9,15 @@ import { isOpen } from "../round/way";
 /** What the loading screen says in place of the game's name, its line and the load's phase. */
 export interface Arrival {
     title: string;
-    /** The game's own where left out. */
+    /** The mode, and on a line of its own what it is about. The game's own where left out. */
     line?: string;
     label: string;
 }
 
 const match = { title: "Match found", label: "Loading your match" };
 export const arrivals = {
-    royale: { ...match, line: "Battle royale" },
-    chase: { ...match, line: "Chase" },
+    royale: { ...match, line: `Battle royale\n${goals.royale}` },
+    chase: { ...match, line: `Chase\n${goals.chase}` },
     lobby: { title: "Back to the lobby", label: "Loading the lobby" },
 } satisfies Record<string, Arrival>;
 

@@ -49,6 +49,7 @@ export function Dust() {
     }, []);
     const isCalm = useRef(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"));
     const was = useRef("");
+    //  After the scene's own (StormViews.tsx), which steps the dust in the same picture: before it, this would lag by one.
     useFrame(() => {
         const moment = readMoment();
         const root = document.documentElement;

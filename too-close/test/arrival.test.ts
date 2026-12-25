@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 import { After, Mode, QuickState } from "../src/round/roundRecord";
 import { arrivals, decideArrival, forgetArrival, keepArrival, readSaid } from "../src/hud/arrival";
+import { goals } from "../src/hud/says";
+import { score } from "../src/round/leader";
+import { royale } from "../src/royale/numbers";
+import { LegKind, readGoOnOf, readLegAt, readLegs } from "../src/royale/rules";
 
 const script = readFileSync("public/arrival.js", "utf8");
 const [name, line, label] = ["Too Close", "32 trucks, four tornadoes.", "Loading the game"];
@@ -59,8 +63,22 @@ it("says nothing new on a first visit, with the game's own words", async () => {
 
 it("says the match from the page's first picture, and hands the game's own words on", async () => {
     keepArrival(arrivals.royale);
-    expect(await open()).toEqual(["Match found", "Battle royale", "Loading your match"]);
+    expect(await open()).toEqual(["Match found", "Battle royale\nStay near your tornado. The top 4 of 8 go on.", "Loading your match"]);
     expect(readSaid()).toEqual({ ...arrivals.royale, name, tagline: line });
+});
+
+it("promises what holds in the round a newcomer drives in: they get a truck in the first alone", () => {
+    const last = readLegs()[readLegAt(royale.takesUntil)]!;
+    expect([last.kind, last.round]).toEqual([LegKind.Round, 0]);
+    expect(goals.royale).toBe(`Stay near your tornado. The top ${readGoOnOf(0)} of ${royale.onAStorm} go on.`);
+});
+
+it("counts as many as the chase pays", () => {
+    expect(goals.chase).toBe(`The ${score.shares.length} closest to the tornado score.`);
+});
+
+it("sets the goal on a line of its own, from the first picture on", () => {
+    expect(readFileSync("src/styles.css", "utf8")).toMatch(/\[data-loading-tagline\] \{\s*white-space: pre-line;/);
 });
 
 it("says the lobby, over the game's own line", async () => {
@@ -70,7 +88,7 @@ it("says the lobby, over the game's own line", async () => {
 
 it("says it once: a refresh of the match's page has the first words again", async () => {
     keepArrival(arrivals.chase);
-    expect((await open())[1]).toBe("Chase");
+    expect((await open())[1]).toBe("Chase\nThe 3 closest to the tornado score.");
     expect(await open()).toEqual([name, line, label]);
 });
 

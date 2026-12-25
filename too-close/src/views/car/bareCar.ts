@@ -236,7 +236,9 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
         const size = select(kind.equal(ink.name), vec2(1 / 2, 128 / 2048), vec2(1 / 4, 256 / 2048)) as Any;
         const spot = vec2(held.x, held.y.oneMinus()) as Any;
         vInk.assign(vec4of(held.x, held.y, cell.add(spot.mul(size))));
-        vKind.assign(vec4of(select(part.lessThan(0.5), float(1), float(0)), gloss, tone4, select(kind.greaterThan(0.5), float(0.9), float(0))));
+        //  A name goes with its pane.
+        const isWritten = kind.greaterThan(0.5).and(kind.equal(ink.name).and(broken.y.greaterThan(0.5)).not()) as Any;
+        vKind.assign(vec4of(select(part.lessThan(0.5), float(1), float(0)), gloss, tone4, select(isWritten, float(0.9), float(0))));
         return placed;
     })();
 

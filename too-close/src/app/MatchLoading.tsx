@@ -4,6 +4,7 @@ import { readSaid } from "../hud/arrival";
 import { readWait } from "../hud/waitWords";
 
 const said = readSaid();
+const [mode, ...goal] = said?.line?.split("\n") ?? [];
 const own = said && { title: said.name, line: said.tagline };
 
 /** The loading screen of a page its player was moved to, as public/arrival.js began it. */
@@ -20,7 +21,7 @@ function MatchLoading(props: GameLoadingScreenProps) {
     //  Once the room has answered, when its match starts. Under the mode and not beside the bar, whose words are read aloud.
     const wait = useWorldRead(readWait);
     if (props.problem?.kind === LoadingProblemKind.Failure) return <LoadingScreen {...props} {...own} />;
-    return <LoadingScreen {...props} {...said} line={wait && said!.line ? `${said!.line}. ${wait}` : said!.line} />;
+    return <LoadingScreen {...props} {...said} line={wait && mode ? [`${mode}. ${wait}`, ...goal].join("\n") : said!.line} />;
 }
 
 /** Any later cover, such as a rejoin's, is of no move. */

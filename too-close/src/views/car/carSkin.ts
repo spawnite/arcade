@@ -38,6 +38,7 @@ import {
 import { Vector2, Vector3 } from "three/webgpu";
 import type { Hinge } from "./trucks/kind";
 import { axleFront, axleRear, iceCode, litCode, litGlow, tireRadius } from "./carShape";
+import { readStrip } from "./fitName";
 import { readGloss, readMirror } from "./mirror";
 import { cornerGoes, kept, lampGoes, nameCells, readBent, readCreases, readCrushed, readFolds, readName, readNumber, readRow, readSeen, Row, sideGoes, slotNode, turnBy } from "./carData";
 import { readBoostLight } from "../effects/boost";
@@ -64,8 +65,8 @@ export interface Fit {
     plate: number;
     /** Above this, and behind this (z, over the floor), a part is out in the weather. */
     out: [number, number];
-    /** The driver's name on the back window: y, how wide. */
-    name: [number, number];
+    /** The driver's name on the back window: y, how wide its strip is, and how tall if not as its cell is (`readStrip`). */
+    name: [number, number, number?];
     wipers: { front: [[number, number, number], [number, number, number]]; rear: [number, number, number] };
     /** A sold truck's own moving parts (trucks/kind.ts), and whether they go with its top. */
     hinge?: Hinge | undefined;
@@ -416,8 +417,9 @@ export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const dust = clamp(film.add(edge).mul(swept.mul(0.86).oneMinus()).add(ridge.mul(grime.g)), 0, 0.85).mul(isCover.select(0.35, 1)) as Any;
     //  The driver's name along the top of the back window.
     const cell = readName(readSeen(Row.Worn).w).add(nameCells.signs) as Any;
-    const label = held(...fit.name);
-    const nameAt = vec2(at.x.div(label.y).add(0.5), at.y.sub(label.x).div(label.y.mul(0.228)).add(0.5)) as Any;
+    const strip = readStrip(fit.name);
+    const label = held(strip.high, strip.wide, strip.tall);
+    const nameAt = vec2(at.x.div(label.y).add(0.5), at.y.sub(label.x).div(label.z).add(0.5)) as Any;
     const isName = between(nameAt.x, 0, 1).mul(between(nameAt.y, 0, 1)).mul(is(2).select(1, 0)) as Any;
     const letter = clamp(nameAt, 0.004, 0.996) as Any;
     const name = (texture(sheets.words) as Any).sample(vec2(cell.mod(2).add(letter.x).div(2), float(1).sub(floor(cell.div(2)).add(letter.y.oneMinus()).div(nameCells.rows)))).r.mul(isName).mul(0.8) as Any;
