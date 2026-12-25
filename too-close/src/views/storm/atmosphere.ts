@@ -51,6 +51,7 @@ import {
     uniformArray,
 } from "three/tsl";
 import { filmStorm, forFilm, isFilm } from "../film";
+import { readHeightNode } from "../land/heightNodes";
 import { around, fire } from "./fire";
 import { isGlowing, lightDust, readGlow, thinDust } from "./glow";
 import { joints, pairs } from "./join";
@@ -543,8 +544,9 @@ const readFaceAt = (spot: Spot, rd: any, flat: any, flatSquared: any) => {
     }
     return said;
 };
-/** The storm that the ray `rd` meets first, or the one it goes by the closest. */
-export const pickSpot = (rd: any) => {
+/** The storm of this picture's list that the ray `rd` meets first, or the one it goes by the closest; and how clear of the
+ *  line where two cross. */
+export const pickStorm = (rd: any) => {
     const which = int(0).toVar();
     const least = float(1e6).toVar();
     const flat = vec2(rd.x, rd.z) as any;
@@ -576,6 +578,21 @@ export const pickSpot = (rd: any) => {
         If(ahead.greaterThan(0), () => {
             which.assign(other);
         });
+    });
+    return { which, clear };
+};
+/** That storm itself. */
+export const pickSpot = (rd: any) => {
+    const { which, clear } = pickStorm(rd);
+    return { ...readSpot(which), clear };
+};
+/** The same, where `known` may name it already: under 0 it is looked for. */
+export const readPicked = (known: any, rd: any) => {
+    const [which, clear] = [int(max(known, 0).add(0.5)).toVar(), float(1).toVar()] as any[];
+    If(known.lessThan(-0.5), () => {
+        const picked = pickStorm(rd);
+        which.assign(picked.which);
+        clear.assign(picked.clear);
     });
     return { ...readSpot(which), clear };
 };
@@ -729,9 +746,11 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
         const miss = abs(rd.x.mul(toAxis.y).sub(rd.z.mul(toAxis.x))).div(flatLength);
         const enter = max(mid.sub(half), 0.5).toVar();
         const leave = mid.add(half.mul(past)).toVar();
-        //  Stop at the ground and at the cloud's belly.
+        //  Stop at the ground and at the cloud's belly. The storm can stand lower than my truck, and its
+        //  foot under the horizon would be cut off at the height of my own land.
         If(rd.y.lessThan(-0.0001), () => {
-            leave.assign(min(leave, max(ro.y.sub(u.ground), 0.1).div(rd.y.negate())));
+            const under = min(u.ground, readHeightNode(vec2(spot.foot.x, spot.foot.y))) as any;
+            leave.assign(min(leave, max(ro.y.sub(under), 0.1).div(rd.y.negate())));
         });
         If(rd.y.greaterThan(0.0001), () => {
             leave.assign(min(leave, float(cloudBase + 50).sub(ro.y).div(rd.y)));
@@ -1053,7 +1072,7 @@ export interface Atmosphere {
     setSize(width: number, height: number): void;
     /** Draws it with a sixth of the looks at the noise, from the next picture on. */
     setBare(isBare: boolean): void;
-    /** Builds the program that draws more than one storm, beside the pictures. */
+    /** Builds the programs that draw more than one storm, beside the pictures. For a phone it draws each once, unseen. */
     buildMany(renderer: WebGPURenderer): Promise<void>;
     dispose(): void;
 }
@@ -1133,6 +1152,22 @@ export function createAtmosphere(): Atmosphere {
             renderer.depth = hasDepth;
             renderer.setRenderTarget(before);
             await Promise.all(built);
+            if (!isMadeBare) return;
+            //  A phone's card may finish a program only as it first draws it: each is drawn here once, a few dots that nobody
+            //  sees, and not in the second that two storms join.
+            const speck = makeTarget();
+            speck.setSize(8, 8);
+            const at = renderer.getRenderTarget();
+            try {
+                renderer.setRenderTarget(speck);
+                for (const each of wanted) renderer.render(each, quad.camera);
+            } catch (error) {
+                //  They are built all the same, and are drawn first when they are needed.
+                console.warn("The storms' programs were not drawn ahead.", error);
+            } finally {
+                renderer.setRenderTarget(at);
+                speck.dispose();
+            }
         },
         draw(renderer, camera) {
             if (isFilm && filmStorm.isResting) return;

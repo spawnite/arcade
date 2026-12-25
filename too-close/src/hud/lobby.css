@@ -224,6 +224,10 @@
 .lob-go strong {
     font-weight: 900;
 }
+/* It comes up where Cancel was, and waits a moment before it takes a press. */
+.lob button.lob-go:disabled:not(.is-closed) > span > * {
+    opacity: 0.4;
+}
 @media (hover: hover) {
     .lob button.lob-go:hover:enabled {
         background: #fff;

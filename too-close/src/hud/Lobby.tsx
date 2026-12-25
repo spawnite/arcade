@@ -101,11 +101,11 @@ const modes = [
 const countTrucks = (isRoyale: boolean, people: number) => (isRoyale ? readTrucks() : Math.max(carsInAll, people));
 
 /** A place that is pressed where a press does something, and only read where it does not. Its box is the same. */
-function Press({ spot, className, onPress, pressed, label, children }: { spot: string; className: string; onPress?: (() => void) | undefined; pressed?: boolean; label?: string; children: ReactNode }) {
+function Press({ spot, className, onPress, pressed, waits = false, label, children }: { spot: string; className: string; onPress?: (() => void) | undefined; pressed?: boolean; waits?: boolean; label?: string; children: ReactNode }) {
     return (
         <div className="lob-spot" data-spot={spot}>
             {onPress ? (
-                <Button className={`lob-press ${className}`} onPress={onPress} {...(pressed === undefined ? {} : { pressed })} {...(label ? { label } : {})}>
+                <Button className={`lob-press ${className}`} disabled={waits} onPress={onPress} {...(pressed === undefined ? {} : { pressed })} {...(label ? { label } : {})}>
                     {children}
                 </Button>
             ) : (
@@ -121,16 +121,17 @@ const readTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seco
 const readSays = ({ isRoyale, search, hasFailed, areFriendsAway }: LobbyLooks) =>
     search?.state === "found" ? "Match found, starting" : search?.state === "stopping" ? "Leaving the search" : search ? "Finding players" : hasFailed ? "The search ended with no match" : areFriendsAway ? "Your friends are in a match" : modes[isRoyale ? 1 : 0].says;
 
-/** A second press on what was Play a moment ago is not a Cancel. */
+/** Play and Cancel stand in one place, so the second press of a double press on the one is no press on the other. Cancel
+ *  waits only for that: right after Play it is wanted most. Play waits longer, and shows it, for whoever goes on pressing. */
+const [cancelWaitsMs, playWaitsMs] = [300, 1500];
 function useSettled(isSearching: boolean) {
-    const [isSettled, setSettled] = useState(false);
+    const [settledAs, setSettledAs] = useState(isSearching);
     useEffect(() => {
-        setSettled(false);
-        if (!isSearching) return;
-        const timer = setTimeout(() => setSettled(true), 700);
+        if (settledAs === isSearching) return;
+        const timer = setTimeout(() => setSettledAs(isSearching), isSearching ? cancelWaitsMs : playWaitsMs);
         return () => clearTimeout(timer);
-    }, [isSearching]);
-    return isSettled;
+    }, [isSearching, settledAs]);
+    return settledAs === isSearching;
 }
 
 /** In the place of a start nobody can press here. */
@@ -229,7 +230,7 @@ function Go({ looks: { host, search, hasFailed, isHostLeaving, people, friend },
     if (host && isHostLeaving) return <Told>Play opens in a moment</Told>;
     if (host) return <Waiting host={host} />;
     return (
-        <Press spot="go" className="lob-go" onPress={on.play}>
+        <Press spot="go" className="lob-go" onPress={on.play} waits={!isSettled}>
             <Mark of="play" />
             <strong>{hasFailed ? "Try again" : "Play"}</strong>
             {people > 1 ? <span className="lob-with">with {friend ?? `${people - 1} friends`}</span> : null}

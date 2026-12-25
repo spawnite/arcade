@@ -46,7 +46,7 @@ import { fillStorm } from "./fill";
 import { isHeld, readMaker, readSeat } from "./maker";
 import { After, findRound, isQueued, isRoyale, Line, Mode, QuickState, readySeconds, RoundPhase, RoundTrait, StandingTrait, readOverSeconds, readRound } from "./roundRecord";
 import { readWarmStart } from "./warm";
-import { Again, asks, decideAgain, type Asked, forgetGone, readGone, setGone } from "./searchAgain";
+import { Again, asks, decideAgain, type Asked, forgetGone, hearCanceled, isCanceled, keepCanceled, type LeaveAnswer, readGone, setGone } from "./searchAgain";
 import { answerSeconds, decideGroup, decideWay, endingSeconds, foundSeconds, isOpen, readFriendsCall, readGroup, readSeek, readWay, readWaySince, setGroup, setSeek, setWay } from "./way";
 
 /** The lobby's own screen: Home, or the private match's, which its host opens for everybody here. On the round. */
@@ -71,6 +71,7 @@ export function decideSearch({ state, isListed, tickets, joined, found, ended, l
     joined?: QueueJoinRefusal | null;
     found: boolean;
     ended?: TicketEndReason;
+    /** Why a leave was refused, or null for the word that the canceled search is over. */
     left?: QueueLeaveRefusal | null;
     /** Nobody who searched is here any more. */
     isGone: boolean;
@@ -81,6 +82,8 @@ export function decideSearch({ state, isListed, tickets, joined, found, ended, l
     //  A new press outlives the end of the search cancelled before it.
     if (ended && !(ended === TicketEndReason.Left && state === QuickState.Asking)) return ended === TicketEndReason.Left ? QuickState.Open : QuickState.Failed;
     if (found || left === QueueLeaveRefusal.AlreadyMatched) return QuickState.Found;
+    //  Also where that word comes so late that the lobby shows the search again.
+    if (left === null && (state === QuickState.Stopping || state === QuickState.Searching)) return QuickState.Open;
     if (state === QuickState.Asking && joined !== undefined)
         return joined === null || joined === QueueJoinRefusal.AlreadyQueued ? QuickState.Searching : QuickState.Failed;
     const isListedNow = tickets.length > 0;
@@ -90,7 +93,6 @@ export function decideSearch({ state, isListed, tickets, joined, found, ended, l
         case QuickState.Asking:
             return isListedNow ? QuickState.Searching : since > answerSeconds ? QuickState.Failed : state;
         case QuickState.Stopping:
-            if (left === null) return QuickState.Open;
             return since > stopSeconds ? (isListedNow ? QuickState.Searching : QuickState.Open) : state;
         case QuickState.Searching:
             if (tickets.some((ticket) => ticket.isFound)) return QuickState.Found;
@@ -180,6 +182,22 @@ function askQueue(step: AuthoritativeStep, record: Record, people: readonly Play
     asks.set(step.world, { ids: new Set(people.map(readPlayerId)), by, at: readGameSeconds(step), request, endings });
 }
 
+/** Takes the lobby's search out of the queue for good. With `isOpen` the lobby opens before the platform's answer. */
+const cancelSearch = (step: AuthoritativeStep, people: readonly PlayerEntity[], isOpen = false) =>
+    keepCanceled(step.world, {
+        leave: leaveQueue(step, people),
+        request: asks.get(step.world)?.request,
+        isJoined: !!asks.get(step.world)?.isJoined,
+        tickets: new Set(readSearch(step).map(({ id }) => id)),
+        at: readGameSeconds(step),
+        isEnded: isOpen,
+    });
+
+function readLeave({ request, playerIds, refused }: { request: number; playerIds: readonly PlayerId[]; refused: readonly { reason: QueueLeaveRefusal }[] }): LeaveAnswer {
+    if (refused.some(({ reason }) => reason !== QueueLeaveRefusal.NotQueued)) return { request, says: "refused" };
+    return { request, says: refused.length > 0 && refused.length === playerIds.length ? "none" : "ended" };
+}
+
 /** Keeps a search with everybody who is here, as they come and go. What the search is then, or undefined where nothing
  *  of that is under way. */
 function askAgain(step: AuthoritativeStep, asked: Asked, record: Record, people: readonly PlayerEntity[], isListed: boolean) {
@@ -200,7 +218,7 @@ function askAgain(step: AuthoritativeStep, asked: Asked, record: Record, people:
         sinceBack: now - (asked.backAt ?? now),
     });
     if (again === Again.End) {
-        leaveQueue(step, everybody);
+        cancelSearch(step, everybody, true);
         return QuickState.Open;
     }
     if (again === Again.GiveUp) return QuickState.Failed;
@@ -258,25 +276,31 @@ function runLobby(step: AuthoritativeStep) {
         const asked = asks.get(step.world);
         //  What the platform says of a search that was taken back comes after the next one began.
         const isOurs = (request: number | null) => !asked || request === null || request === asked.request;
-        const tickets = readSearch(step).filter(({ joinRequest }) => isOurs(joinRequest)).map((ticket) => ({ isFound: ticket.matchId !== null || isTicketMatchFound(step, ticket) }));
-        const last = <T,>(records: readonly { record: T }[]) => records.at(-1)?.record;
         const answers = readEvents(step, QueueLeftEvent);
-        const left = last(answers);
-        const refusal = left?.refused.find(({ reason }) => reason !== QueueLeaveRefusal.NotQueued)?.reason ?? null;
-        const end = last(readEvents(step, TicketEndedEvent).filter(({ record }) => isOurs(record.joinRequest)));
+        //  Only the leave of this search ends it here: another, for a friend who came or went, may be answered before it.
+        const isOver = hearCanceled(step.world, answers.map(({ record }) => readLeave(record)), now).some(({ request }) => request === asked?.request);
+        const tickets = readSearch(step)
+            .filter((ticket) => isOurs(ticket.joinRequest) && !isCanceled(step.world, ticket))
+            .map((ticket) => ({ isFound: ticket.matchId !== null || isTicketMatchFound(step, ticket) }));
+        const last = <T,>(records: readonly { record: T }[]) => records.at(-1)?.record;
+        const refusals = answers.flatMap(({ record: { refused } }) => refused.map(({ reason }) => reason)).filter((reason) => reason !== QueueLeaveRefusal.NotQueued);
+        const refusal = refusals.find((reason) => reason === QueueLeaveRefusal.AlreadyMatched) ?? refusals.at(-1);
+        //  A canceled search has ended for this lobby already: the word of it comes as late as the list.
+        const end = last(readEvents(step, TicketEndedEvent).filter(({ record: { ticketId: id, joinRequest } }) => isOurs(joinRequest) && !isCanceled(step.world, { id, joinRequest })));
         const ended = end?.reason;
         //  An end that names no request may be of a search cancelled before this one.
         const isEndByOne = endsByOne.has(ended ?? "") && (was === QuickState.Searching || end?.joinRequest === asked?.request);
         const found = readEvents(step, MatchFoundEvent).some(({ record }) => isOurs(record.joinRequest));
         const isMatched = found || refusal === QueueLeaveRefusal.AlreadyMatched || tickets.some(({ isFound }) => isFound);
         const joined = last(readEvents(step, QueueJoinedEvent).filter(({ record: { request } }) => isOurs(request)))?.reason;
+        if (asked && joined === null) asked.isJoined = true;
         if (asked && isMatched) asked.backAt = undefined;
         //  Nobody here asked for this end: the search goes on with whoever stays.
         else if (asked && asked.backAt === undefined && (isEndByOne || (asked.endings !== undefined && refusedByOne.has(joined ?? ""))))
             Object.assign(asked, { backAt: now, isEnded: true, endings: (asked.endings ?? 0) + 1 });
         if (asked && ended !== undefined) asked.isEnded = true;
-        if (asked && refusal === null && answers.some(({ record: { request } }) => request === asked.back)) asked.isEnded = true;
-        const goesOn = asked && !isMatched && (was === QuickState.Asking || was === QuickState.Searching) ? askAgain(step, asked, record, people, tickets.length > 0) : undefined;
+        if (asked && refusal === undefined && answers.some(({ record: { request } }) => request === asked.back)) asked.isEnded = true;
+        const goesOn = asked && !isMatched && !isOver && (was === QuickState.Asking || was === QuickState.Searching) ? askAgain(step, asked, record, people, tickets.length > 0) : undefined;
         state = goesOn ?? decideSearch({
             state: was === QuickState.None ? QuickState.Open : was,
             isListed,
@@ -284,7 +308,7 @@ function runLobby(step: AuthoritativeStep) {
             joined,
             found,
             ended,
-            left: left && refusal,
+            left: isOver ? null : refusal,
             isGone: !people.some((player) => asked?.ids.has(readPlayerId(player)) ?? true),
             since: now - record.quickAt,
         });
@@ -321,7 +345,7 @@ function runLobby(step: AuthoritativeStep) {
         if (maker >= 0 && readSeat(step, command.player) !== maker) command.refuse("not-the-maker");
         else {
             if (state === QuickState.Asking || state === QuickState.Searching) {
-                if (hasQueue) leaveQueue(step, people);
+                if (hasQueue) cancelSearch(step, people);
                 state = QuickState.Stopping;
             }
             command.accept();

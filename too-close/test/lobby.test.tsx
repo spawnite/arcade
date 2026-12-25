@@ -148,7 +148,7 @@ it("gives the host two games, a search and a private match, and shows a friend t
     await press(ada, room, /^Play/);
     for (const { container } of both) expect(container.textContent).toMatch(/Finding players0:0\d/);
     expect([has(bea, /Cancel/), has(bea, /Leave/), has(ada, /Private match or/)]).toEqual([false, true, false]);
-    await act(async () => void (await new Promise((done) => setTimeout(done, 800))));
+    await act(async () => void (await new Promise((done) => setTimeout(done, 400))));
     await press(ada, room, /Cancel/);
     await play(room, 1);
     expect([has(ada, /^Play/), has(ada, /Private match or/)]).toEqual([true, true]);
@@ -203,6 +203,66 @@ it("tells a search that ended once, until the next choice", async () => {
     expect(lobby.queryByText("The search ended with no match")).toBeNull();
     expect(lobby.getByRole("button", { name: /^Play/ })).toBeTruthy();
 }, 60_000);
+
+//  Cancel comes up under the finger that pressed Play, and Play under the one that pressed Cancel.
+it("ends a search at a press soon after Play, and starts none at a second press there", async () => {
+    const room = await startTestRoom({ game, kind: "lobby", privateRoom: { leaderPlayerId: requirePlayerId("Ada") }, queue: createTestQueue() });
+    onTestFinished(() => room.close());
+    const ada = await room.joinPage({ name: "Ada" });
+    await room.play(1);
+    openDocument();
+    const lobby = show(ada);
+    await play(room, 0.5);
+    const quick = () => roundOf(room.world).quick;
+    const wait = (ms: number) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
+    await press(lobby, room, /^Play/);
+    expect(quick()).toBe("searching");
+    await wait(400);
+    await press(lobby, room, /^Cancel/);
+    expect(quick()).toBe("open");
+    expect(within(lobby.container).getByRole<HTMLButtonElement>("button", { name: /^Play/ }).disabled).toBe(true);
+    await press(lobby, room, /^Play/);
+    expect(quick()).toBe("open");
+    await wait(1600);
+    await press(lobby, room, /^Play/);
+    expect(quick()).toBe("searching");
+}, 60_000);
+
+it("takes a Cancel 0.3 s after Play and never dims it, and a Play 1.5 s after Cancel, dimmed until then", () => {
+    openDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const did: string[] = [];
+    const on = { choose() {}, openPrivate() {}, play: () => did.push("play"), start() {}, cancel: () => did.push("cancel"), fill() {}, leave() {}, settings() {} };
+    const looks: LobbyLooks = { isRoyale: true, isPrivate: false, mayChoose: true, host: null, search: null, hasFailed: false, areFriendsAway: false, isHostLeaving: false, hasDrivers: true, loading: null, loader: null, noInvite: null, people: 1, friend: null, isNew: false, driving: [], isEnding: false, back: null };
+    const draw = (search: LobbyLooks["search"]) => <Lobby looks={{ ...looks, search }} on={on} paint="#d9261c" isTouch truck={null} />;
+    const searching = (seconds = 0) => draw({ state: "finding", seconds, mayCancel: true });
+    const lobby = render(draw(null), { container: document.body.appendChild(document.createElement("div")) });
+    const button = (name: RegExp) => within(lobby.container).getByRole<HTMLButtonElement>("button", { name });
+    const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+    fireEvent.click(button(/^Play/));
+    lobby.rerender(searching());
+    pass(200);
+    expect(button(/^Cancel/).disabled).toBe(false);
+    fireEvent.click(button(/^Cancel/));
+    expect(did).toEqual(["play"]);
+    //  The clock beside it draws the box anew, which begins no wait.
+    lobby.rerender(searching(1));
+    pass(200);
+    fireEvent.click(button(/^Cancel/));
+    expect(did).toEqual(["play", "cancel"]);
+
+    lobby.rerender(draw(null));
+    pass(1400);
+    expect(button(/^Play/).disabled).toBe(true);
+    fireEvent.click(button(/^Play/));
+    expect(did).toEqual(["play", "cancel"]);
+    pass(200);
+    expect(button(/^Play/).disabled).toBe(false);
+    fireEvent.click(button(/^Play/));
+    expect(did).toEqual(["play", "cancel", "play"]);
+});
 
 it("says that a matched room waits, until its round starts", async () => {
     const room = await startTestRoom({ game, queue: createTestQueue(), kind: "quick", roomId: requireRoomId("storm") });

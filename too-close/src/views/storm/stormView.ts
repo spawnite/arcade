@@ -41,6 +41,7 @@ import {
     texture3D,
     uniform,
     varying,
+    varyingProperty,
     vec2,
     vec3,
     vec4,
@@ -56,7 +57,7 @@ import { shown } from "../scene";
 import { isWarming } from "../warm";
 import { createFlames } from "./flames";
 import { createScan, readScanOn, scanSpot, scanUniforms } from "./scan";
-import { cloudBase, mainSpot, makeAxis, makeRadius, pickSpot, readAxis as mainAxis, readRadius as mainRadius, skyBehind, skyBroad, stormUniforms } from "./atmosphere";
+import { cloudBase, mainSpot, makeAxis, makeRadius, pickSpot, pickStorm, readAxis as mainAxis, readPicked, readRadius as mainRadius, skyBehind, skyBroad, stormUniforms } from "./atmosphere";
 import { readStormNoise } from "./noise";
 import { readFirst } from "./nearest";
 import { stepOthers } from "./others";
@@ -109,10 +110,11 @@ const makeFunnelDepth = (strides: number, halves: number, isMany: boolean) => Fn
 /** Bare, the veil is a net over the screen, and each of its corners is laid at the funnel's
  *  depth there. A depth written by the dot would keep a phone's card from sorting it out early. */
 const net = { across: 48, down: 27 };
-const readCornerWay = () => {
-    const far = u.unproject.mul(vec4(positionGeometry.x, positionGeometry.y, 0.5, 1)) as any;
+const readWayAt = (x: any, y: any) => {
+    const far = u.unproject.mul(vec4(x, y, 0.5, 1)) as any;
     return normalize(far.xyz.div(far.w).sub(u.eye)) as any;
 };
+const readCornerWay = () => readWayAt(positionGeometry.x, positionGeometry.y);
 /** Every cell of the net has corners of its own, and its middle in `cell`. */
 function makeNet() {
     const { across, down } = net;
@@ -135,6 +137,22 @@ function makeNet() {
 /** How far from a cell's middle its corners are looked at, in cells: a little past them, for the
  *  picture is read softly. */
 const lookPast = 0.62;
+/** Which storm all of a cell belongs to, by its middle and its corners, or -1 where they say two: only there each dot asks for itself. */
+const cellStorm = /*@__PURE__*/ varyingProperty("float", "cellStorm") as any;
+const readCellStorm = (cell: any) => {
+    const said = float(-1).toVar() as any;
+    Loop({ start: 0, end: 5 as any, type: "int", condition: "<", name: "look" } as any, ({ look }: any) => {
+        const x = select(look.equal(0), float(0), select(look.equal(1).or(look.equal(3)), float(-0.5), float(0.5))) as any;
+        const y = select(look.equal(0), float(0), select(look.lessThan(3), float(-0.5), float(0.5))) as any;
+        const at = cell.add(vec2(x.div(net.across), y.div(net.down))) as any;
+        const { which, clear } = pickStorm(readWayAt(at.x.mul(2).sub(1), at.y.mul(-2).add(1)));
+        said.assign(select(clear.greaterThan(0.999).and(look.equal(0).or(said.equal(float(which)))), float(which), float(-1)));
+        If(said.lessThan(0), () => {
+            Break();
+        });
+    });
+    return said;
+};
 const layNet = (isMany: boolean) => Fn(() => {
     //  Most of the screen has no storm on it: such a cell is folded away, and costs no dot.
     const cell = attribute("cell", "vec2") as any;
@@ -144,6 +162,7 @@ const layNet = (isMany: boolean) => Fn(() => {
     If(most.greaterThan(0.003), () => {
         const laid = cameraProjectionMatrix.mul(makeFunnelDepth(6, 4, isMany)(readCornerWay(), float(1))) as any;
         said.assign(vec4(positionGeometry.x, positionGeometry.y, laid.z.div(laid.w), 1));
+        if (isMany) cellStorm.assign(readCellStorm(cell));
     });
     return said;
 });
@@ -206,7 +225,7 @@ const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
     const rd = readWay().toVar();
     const flat = vec2(rd.x, rd.z);
     const flatLength = max(dot(flat, flat), 0.0004);
-    const picked = isMany ? pickSpot(rd) : undefined;
+    const picked = isMany ? (isBare ? readPicked(cellStorm, rd) : pickSpot(rd)) : undefined;
     const [which, clear] = [picked ?? mainSpot, picked?.clear ?? float(1)] as const;
     const [readAxis, readRadius] = isMany ? [makeAxis(which), makeRadius(which)] : [mainAxis, mainRadius];
     const foot = vec2(which.foot.x, which.foot.y).sub(vec2(u.eye.x, u.eye.z));
