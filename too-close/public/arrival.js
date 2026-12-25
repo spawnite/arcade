@@ -1,3 +1,12 @@
+//  Safari's engine, which every browser of an iPhone runs on, never frees a page in which three.js once called
+//  AbortSignal.any, as it does for each file it loads: every move between the lobby and a match left the whole page before it
+//  in memory. Without it three takes the way it has for older browsers, and only LoadingManager.abort is lost, which nobody
+//  here calls. It has to go before the game's first file.
+try {
+    if (/^Apple/.test(navigator.vendor)) AbortSignal.any = undefined;
+} catch {
+    //  A browser that lets nobody change it keeps its pages, as before.
+}
 //  A page the player was moved to says so from its first picture (src/hud/arrival.ts keeps the note). A plain script in
 //  the head, for it has to run before the engine's loading screen is painted, and the site refuses one written in the page.
 (function () {
