@@ -2,7 +2,7 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { CarMode } from "../src/car/drive";
-import { buildHud } from "../src/hud/chaseHud";
+import { buildHud } from "../src/hud/buildHud";
 import { Line, RoundPhase } from "../src/round/roundRecord";
 import { ChaseEvent, emit } from "../src/views/events";
 import { shown } from "../src/views/scene";

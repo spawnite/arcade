@@ -12,7 +12,7 @@ import { readIsHeld, readMoment } from "../views/camera/watch";
 import { drawing } from "../views/level";
 import { shown } from "../views/scene";
 import { AfterRound } from "./AfterRound";
-import { buildHud } from "./chaseHud";
+import { buildHud } from "./buildHud";
 import { AskRoyale } from "./AskRoyale";
 import { AskSecond } from "./AskSecond";
 import { holdAnimations } from "./gameClock";

@@ -1,8 +1,9 @@
 import { HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from "three/webgpu";
-import { abs, atan, clamp, dot, exp, float, Fn, fwidth, length, log2, max, mix, normalize, positionWorld, pow, rtt, sign, smoothstep, sqrt, step, texture3D, uniform, uv, vec2, vec3 } from "three/tsl";
+import { abs, atan, clamp, dot, exp, float, Fn, fwidth, If, length, log2, max, mix, normalize, positionWorld, pow, rtt, sign, smoothstep, sqrt, step, texture3D, uniform, uv, vec2, vec3 } from "three/tsl";
 import { makeAxis, makeRadius, skyBehind, stormUniforms } from "../storm/atmosphere";
 import { scanSpot } from "../storm/scan";
 import { readStormNoise } from "../storm/noise";
+import { workedOut } from "../where";
 
 //  What paint, glass and chrome mirror: the whole round of the land and the
 //  sky in one small picture, drawn now and then, so a panel shows banks of
@@ -93,10 +94,21 @@ export function stepMirror(seconds: number) {
 }
 
 /** What a polished thing sees along `ray`; `soft` 0 is a mirror, 1 a blur. */
-export const readMirror = (ray: Any, soft: Any) => {
+export const readMirror = (ray: Any, soft: Any) => readAlong(ray, soft, leastOf(ray));
+/** The same where `is` holds, and nothing elsewhere. */
+export const readMirrorWhere = (is: Any, ray: Any, soft: Any): Any =>
+    (Fn(() => {
+        const least = workedOut(leastOf(ray), float(0));
+        const said = vec3(0).toVar() as Any;
+        If(is, () => {
+            said.assign(readAlong(ray, soft, least));
+        });
+        return said;
+    }) as Any)().toVar();
+//  From the ray itself: the picture's own place jumps where it closes.
+const leastOf = (ray: Any): Any => log2(length(fwidth(ray)).mul(across.div(tau)).max(0.5));
+const readAlong = (ray: Any, soft: Any, least: Any) => {
     const at = vec2(atan(ray.z, ray.x).div(tau).add(0.5), sign(ray.y).mul(sqrt(abs(ray.y).add(1e-6))).mul(0.5).add(0.5)) as Any;
-    //  From the ray itself: the picture's own place jumps where it closes.
-    const least = log2(length(fwidth(ray)).mul(across.div(tau)).max(0.5)) as Any;
     const seen = round.sample(at).level(max(least, (soft as Any).mul(7))).rgb as Any;
     //  The funnel's dark column, on the side that faces it.
     const level = length(ray.xz).max(0.03) as Any;

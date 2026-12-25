@@ -39,7 +39,8 @@ import { Vector2, Vector3 } from "three/webgpu";
 import type { Hinge } from "./trucks/kind";
 import { axleFront, axleRear, iceCode, litCode, litGlow, tireRadius } from "./carShape";
 import { readStrip } from "./fitName";
-import { readGloss, readMirror } from "./mirror";
+import { readGloss, readMirror, readMirrorWhere } from "./mirror";
+import { sampleWhere } from "../where";
 import { cornerGoes, kept, lampGoes, nameCells, readBent, readCreases, readCrushed, readFolds, readName, readNumber, readRow, readSeen, Row, sideGoes, slotNode, turnBy } from "./carData";
 import { readBoostLight } from "../effects/boost";
 import { readGrindLight } from "../effects/grind";
@@ -194,13 +195,13 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     color = mix(color, other, odd.mul(panel.greaterThan(0.5).select(0.94, 0)));
     //  The number each car wears on its doors, sprayed on by hand.
     const mark = readNumber(readSeen(Row.Worn).w) as Any;
-    const cell = (spot: Any) => (texture(sheets.numbers) as Any).sample(vec2(mark.mod(4).add(spot.x).div(4), float(1).sub(floor(mark.div(4)).add(spot.y.oneMinus()).div(3)))).r;
     const door = held(...fit.number);
     const gate = held(...fit.gate);
     const isGate = isEnd.mul(step(0, at.z)).mul(step(0.01, gate.y)) as Any;
     const spot = mix(vec2(at.z.sub(door.x).mul(sign(at.x).negate()), at.y.sub(door.y)).div(door.z), vec2(at.x, at.y.sub(gate.x)).div(max(gate.y, 0.01)), isGate).add(0.5) as Any;
     const isOn = between(spot.x, 0, 1).mul(between(spot.y, 0, 1)).mul(max(isSide, isGate)) as Any;
-    const ink = isOn.mul(cell(clamp(spot, 0.01, 0.99))).mul(smoothstep(0.16, 0.3, grime.g)) as Any;
+    const inCell = clamp(spot, 0.01, 0.99) as Any;
+    const ink = isOn.mul(sampleWhere(sheets.numbers, isOn.greaterThan(0), vec2(mark.mod(4).add(inCell.x).div(4), float(1).sub(floor(mark.div(4)).add(inCell.y.oneMinus()).div(3)))).r).mul(smoothstep(0.16, 0.3, grime.g)) as Any;
     //  Dark ink on a pale door, pale ink on a dark one, whichever door it wears.
     const isOdd = odd.mul(panel.greaterThan(0.5).select(1, 0)).greaterThan(0.5) as Any;
     const pale = mix(lum, style.greaterThan(9.5).select(1, 0), isOdd.select(1, 0)).greaterThan(0.42) as Any;
@@ -223,8 +224,10 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const isFace = isEnd.mul(smoothstep(1.1, 0.95, at.y)) as Any;
     const dragged = at.x.lessThan(0).select(hurt.z, hurt.w).mul(isFlank).add(at.z.lessThan(0).select(hurt.x, hurt.y).mul(isFace)).max(readCrushed(at).mul(1.25)).min(1) as Any;
     const along = mix(at.x, at.z, isSide) as Any;
-    const wide = grimeSheet.sample(vec2(along.mul(0.09).add(at.y.mul(0.03)), at.y.mul(1.6))) as Any;
-    const fine = grimeSheet.sample(vec2(along.mul(0.15).add(at.y.mul(0.06)).add(0.4), at.y.mul(4.7))) as Any;
+    //  Both show where it was dragged along and nowhere else.
+    const isDragged = dragged.greaterThanEqual(0.05) as Any;
+    const wide = sampleWhere(sheets.grime, isDragged, vec2(along.mul(0.09).add(at.y.mul(0.03)), at.y.mul(1.6))) as Any;
+    const fine = sampleWhere(sheets.grime, isDragged, vec2(along.mul(0.15).add(at.y.mul(0.06)).add(0.4), at.y.mul(4.7))) as Any;
     const into = clamp(bend, 0, 1) as Any;
     const pressed = dragged.mul(smoothstep(0.03, 0.4, into).mul(0.6).add(0.4)) as Any;
     const isHurt = step(0.05, dragged) as Any;
@@ -312,7 +315,7 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const isClear = between(spot.y, 0.34, 0.5) as Any;
     const isEdge = max(between(spot.y, 0.325, 0.345), between(spot.y, 0.495, 0.515)) as Any;
     const lens = mix(vec3(0.075, 0.002, 0.0015), vec3(0.26, 0.23, 0.19), isClear).mul(rib.mul(0.45).add(0.62)).mul(isEdge.mul(0.85).oneMinus()) as Any;
-    const hole = isLit.oneMinus().mul(smoothstep(0.4, 0.44, grimeSheet.sample(spot.mul(vec2(0.21, 0.33)).add(readNumber(readSeen(Row.Worn).w).mul(0.37))).g)) as Any;
+    const hole = isLit.oneMinus().mul(smoothstep(0.4, 0.44, sampleWhere(sheets.grime, isLit.lessThan(0.5).and(is(4).or(is(2))), spot.mul(vec2(0.21, 0.33)).add(readNumber(readSeen(Row.Worn).w).mul(0.37))).g)) as Any;
     const plateFoot = held(fit.plate, 0);
     //  Its own color, which the light it gives back reads: three works the color out first.
     const base = property("vec3", "partsBase") as Any;
@@ -322,7 +325,7 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
         //  Hay: long pale straws over dark gaps, crossing at a slant.
         const over = at.y.add(at.x.mul(0.45)) as Any;
         const long = at.z.add(at.x.mul(0.3)) as Any;
-        const straw = max(grimeSheet.sample(vec2(over.mul(14).add(long.mul(2)), long.mul(1.3))).g, grimeSheet.sample(vec2(over.mul(11).sub(long.mul(3.4)), long.mul(1.2).add(0.4))).g) as Any;
+        const straw = max(sampleWhere(sheets.grime, is(13), vec2(over.mul(14).add(long.mul(2)), long.mul(1.3))).g, sampleWhere(sheets.grime, is(13), vec2(over.mul(11).sub(long.mul(3.4)), long.mul(1.2).add(0.4))).g) as Any;
         color = kept(is(13).select(plain.mul(mix(0.45, 1.35, smoothstep(0.3, 0.85, straw))), color));
         color = kept(is(4).select(mix(lens, vec3(0.012, 0.011, 0.011), hole), is(5).select(vec3(0.3, 0.085, 0.006).mul(rib.mul(0.4).add(0.6)), color)));
         //  A head lamp that is out is an empty dish.
@@ -330,7 +333,7 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
         //  The plate's number.
         const mark = readNumber(readSeen(Row.Worn).w) as Any;
         const plateSpot = vec2(at.x.div(0.2).add(0.5), at.y.sub(plateFoot.x).div(0.125).add(0.5)) as Any;
-        const digits = (texture(sheets.numbers) as Any).sample(vec2(mark.mod(4).add(clamp(plateSpot.x, 0.01, 0.99)).div(4), float(1).sub(floor(mark.div(4)).add(clamp(plateSpot.y, 0.01, 0.99).oneMinus()).div(3)))).r.mul(between(plateSpot.x, 0, 1)).mul(between(plateSpot.y, 0, 1)) as Any;
+        const digits = sampleWhere(sheets.numbers, is(10), vec2(mark.mod(4).add(clamp(plateSpot.x, 0.01, 0.99)).div(4), float(1).sub(floor(mark.div(4)).add(clamp(plateSpot.y, 0.01, 0.99).oneMinus()).div(3)))).r.mul(between(plateSpot.x, 0, 1)).mul(between(plateSpot.y, 0, 1)) as Any;
         color = kept(is(10).select(mix(vec3(0.6, 0.58, 0.5), vec3(0.03, 0.04, 0.09), digits), color));
         color = kept(mix(color, dustColor.mul(0.8), dust.mul(code.greaterThan(1.5).and(code.lessThan(12.5)).select(0.35, 1))));
         base.assign(color);
@@ -373,14 +376,14 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
         //  Daylight through the panes falls on whoever sits there.
         const rig = floor(make.z.mul(255).add(0.5)) as Any;
         const isPerson = rig.equal(3).or(rig.equal(11)) as Any;
-        const window = readMirror(normalize(world.add(vec3(0, 0.35, 0))), float(0.9)).mul(1.1).add(vec3(0.05, 0.056, 0.064)) as Any;
+        const window = readMirrorWhere(isPerson.or(is(iceCode)), normalize(world.add(vec3(0, 0.35, 0))), float(0.9)).mul(1.1).add(vec3(0.05, 0.056, 0.064)) as Any;
         glow = kept(isPerson.select(glow.mul(0.3).add(base.mul(window).mul(smoothstep(0.05, 0.75, tone.a).mul(0.8).add(0.2)).mul(way.z.mul(-0.35).add(way.y.mul(0.3)).add(0.65))), glow));
         //  Ice cream that ran down the body is as soft as the scoops it ran from (makeGear in gear.ts).
         glow = kept(is(iceCode).select(glow.add(base.mul(window.mul(tone.a).mul(1.3).add(0.17))), glow));
         //  Thrown, the floor pan turns to a bright ground: its own shade was
         //  worked out for a car that stands on its wheels.
         const belly = smoothstep(0.66, 0.5, at.y).mul(smoothstep(-0.15, -0.65, way.y)) as Any;
-        glow = kept(glow.add(base.add(0.012).mul(readMirror(world, float(0.9)).add(vec3(0.16, 0.13, 0.1))).mul(belly).mul(mix(0.7, 2.5, smoothstep(0.2, 0.8, grime.g)))));
+        glow = kept(glow.add(base.add(0.012).mul(readMirrorWhere(belly.greaterThan(0), world, float(0.9)).add(vec3(0.16, 0.13, 0.1))).mul(belly).mul(mix(0.7, 2.5, smoothstep(0.2, 0.8, grime.g)))));
         return glow.add(base.add(0.05).mul(vec3(0.9, 0.7, 0.52)).mul(readRim(world))).add(base.add(0.02).mul(tone.a).mul(readGrindLight(world))).add(base.mul(is(4).select(5, 1)).add(0.012).mul(readBoostLight(at, way)));
     })();
     return material;
@@ -422,7 +425,7 @@ export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const nameAt = vec2(at.x.div(label.y).add(0.5), at.y.sub(label.x).div(label.z).add(0.5)) as Any;
     const isName = between(nameAt.x, 0, 1).mul(between(nameAt.y, 0, 1)).mul(is(2).select(1, 0)) as Any;
     const letter = clamp(nameAt, 0.004, 0.996) as Any;
-    const name = (texture(sheets.words) as Any).sample(vec2(cell.mod(2).add(letter.x).div(2), float(1).sub(floor(cell.div(2)).add(letter.y.oneMinus()).div(nameCells.rows)))).r.mul(isName).mul(0.8) as Any;
+    const name = sampleWhere(sheets.words, isName.greaterThan(0), vec2(cell.mod(2).add(letter.x).div(2), float(1).sub(floor(cell.div(2)).add(letter.y.oneMinus()).div(nameCells.rows)))).r.mul(isName).mul(0.8) as Any;
     //  Struck glass: rays out from the blow, and rings between them.
     const hit = vec2(at.x.sub(0.2), at.y.sub(1.3)) as Any;
     const round = length(hit) as Any;

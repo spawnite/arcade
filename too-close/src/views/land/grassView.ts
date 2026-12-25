@@ -1,4 +1,4 @@
-import { DataTexture, FloatType, Group, HalfFloatType, InstancedBufferGeometry, Mesh, MeshLambertNodeMaterial, NearestFilter, NodeMaterial, QuadMesh, RenderTarget, RGBAFormat, Vector2, type BufferGeometry, type PerspectiveCamera, type Renderer } from "three/webgpu";
+import { DataTexture, FloatType, Group, HalfFloatType, InstancedBufferGeometry, Mesh, MeshLambertNodeMaterial, NearestFilter, NodeMaterial, QuadMesh, RenderTarget, RGBAFormat, Vector2, BufferGeometry, Float32BufferAttribute, type PerspectiveCamera, type Renderer } from "three/webgpu";
 import { attribute, cameraPosition, clamp, cos, dot, float, floor, fract, instanceIndex, length, max, min, mix, normalize, outputStruct, positionGeometry, positionWorld, pow, sin, smoothstep, step, texture, texture3D, transformNormalToView, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
 import { Crop } from "../../world/fields";
 import { readHeight, roadHalf, roadSpacing } from "../../world/land";
@@ -101,6 +101,16 @@ const readFirst = (seed: any, side: any, size: any, middle: any): any => {
     const heart = seed.xy.mul(side).floor().add(0.5).mul(float(size).div(side));
     return seed.xy.mul(size).add(floor(middle.sub(heart).div(size).add(0.5)).mul(size));
 };
+
+/** A target's whole picture in bands that lie one under another, each `from` and `to` a share of its height. */
+function makeBands(bands: readonly (readonly [number, number])[]) {
+    const made = new BufferGeometry();
+    const each = (read: (v: number, side: number) => number[]) => bands.flatMap(([from, to]) => [...read(from, 0), ...read(to, 0), ...read(to, 1), ...read(from, 1)]);
+    made.setAttribute("position", new Float32BufferAttribute(each((v, side) => [side * 2 - 1, 1 - v * 2, 0]), 3));
+    made.setAttribute("uv", new Float32BufferAttribute(each((v, side) => [side, v]), 2));
+    made.setIndex(bands.flatMap((_, at) => [0, 1, 2, 0, 2, 3].map((corner) => at * 4 + corner)));
+    return made;
+}
 
 /** Every plant, worked out once a frame in one small target, one texel a
  *  plant. The corners only read it: a plant has up to 90 of them, and each
@@ -263,14 +273,20 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any, isBare:
         vec4(colorNow, last),
     ) as never;
     material.depthTest = material.depthWrite = false;
-    const quad = new QuadMesh(material);
+    material.vertexNode = vec4((positionGeometry as any).xy, 0, 1);
+    //  No QuadMesh: that one lays its own three corners over any shape.
+    const { camera } = new QuadMesh(undefined as never);
+    const quad = new Mesh(makeBands(parts.map(({ from }, at) => [from / rows, (parts[at + 1]?.from ?? rows) / rows])), material);
+    quad.frustumCulled = false;
     return {
         seeds: held,
         pages: target.textures,
-        draw(renderer: Renderer) {
+        /** Works out the plants of the sheets from `first` to `last`: nobody reads the rows of one that is out of the picture. */
+        draw(renderer: Renderer, first: number, last: number) {
+            quad.geometry.setDrawRange(first * 6, (last - first + 1) * 6);
             const before = renderer.getRenderTarget();
             renderer.setRenderTarget(target);
-            quad.render(renderer as never);
+            renderer.render(quad as never, camera);
             renderer.setRenderTarget(before);
         },
     };
@@ -481,14 +497,15 @@ export function createGrass(isBare: boolean) {
             middle.value.set(x, z);
             high.value = Math.max(0, camera.position.y - readHeight(camera.position.x, camera.position.z) - 8) * 0.8;
             lookFrom(camera);
-            let isAny = false;
-            for (const sheet of drawn) {
+            let [first, last] = [drawn.length, -1];
+            for (const [at, sheet] of drawn.entries()) {
                 sheet.show(x, z, high.value);
-                isAny ||= sheet.group.children[0]?.visible ?? false;
+                if (!sheet.group.children[0]?.visible) continue;
+                [first, last] = [Math.min(first, at), at];
             }
             if (!drawer) return;
             drawTracks(drawer);
-            if (isAny) table.draw(drawer);
+            if (last >= 0) table.draw(drawer, first, last);
         },
     };
 }

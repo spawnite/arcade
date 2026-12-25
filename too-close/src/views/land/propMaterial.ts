@@ -1,6 +1,7 @@
 import { MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 import { abs, attribute, cameraPosition, clamp, cos, dot, float, floor, Fn, fract, length, max, min, mix, normalGeometry, normalize, positionGeometry, positionWorld, pow, reflect, screenCoordinate, sin, smoothstep, step, texture3D, transformNormalToView, uniform, uv, varying, vec2, vec3, vec4 } from "three/tsl";
 import { withAir } from "../air";
+import { lookWhere } from "../where";
 import { particleClock } from "../effects/particles";
 import { readReflectedSky } from "../sky";
 import { stormUniforms } from "../storm/atmosphere";
@@ -8,7 +9,7 @@ import { readPull } from "../storm/near";
 import { readStormNoise } from "../storm/noise";
 import { axisOf, bendSheet, bumpNormal, flyFrom, hidesFoot, turnBy } from "./flight";
 import { lies, Skin } from "./pieces";
-import { Build, Ground, readBuildDetail, readBuildScan, readGroundScan } from "./scans";
+import { Build, Ground, readBuildDetail, readBuildScan, readBuildScanWhere, readGroundScanWhere } from "./scans";
 import { readSprays } from "./sprays";
 
 //  One material for everything that stands on the land. The vertex half holds
@@ -34,8 +35,8 @@ export function paintSkin(tint: any, at: any, local: any, own: any, weather: any
     const scan = readBuildScan(at.div(span), layer) as any;
     const detail = readBuildDetail(at.div(span), layer) as any;
     const blotch = texture3D(noise, local.mul(vec3(0.21, 0.09, 0.21)).add(own)).r as any;
-    const streak = texture3D(noise, vec3(at.x.mul(0.45), at.y.mul(0.035).add(own), 0.3)).r as any;
     const isBoards = isSkin(skin, Skin.Boards);
+    const streak = lookWhere(isBoards.add(isSkin(skin, Skin.Tin)).greaterThan(0), float(0), () => texture3D(noise, vec3(at.x.mul(0.45), at.y.mul(0.035).add(own), 0.3), 0).r);
     const isScanned = step(0.5, skin).mul(step(skin, Skin.Bark + 0.5)).add(isSkin(skin, Skin.Timber)).add(isSkin(skin, Skin.Sail)) as any;
     //  Some barns were never painted, and some only once.
     const bareWood = vec3(0.135, 0.112, 0.09);
@@ -51,7 +52,8 @@ export function paintSkin(tint: any, at: any, local: any, own: any, weather: any
     const isHay = isSkin(skin, Skin.Straw);
     //  Stalks laid along the face's own grain: the field's scan, drawn out
     //  twice over so no straw is met again. Sun and rain have grayed the skin.
-    const straws = readGroundScan(vec2(at.x.mul(1.35), at.y.mul(0.42)), float(Ground.Straw)).mul(readGroundScan(vec2(at.x.mul(0.52).add(at.y.mul(0.07)).add(0.31), at.y.mul(0.2)), float(Ground.Straw)).mul(0.7).add(0.3)) as any;
+    const isStraw = isHay.greaterThan(0);
+    const straws = readGroundScanWhere(isStraw, vec2(at.x.mul(1.35), at.y.mul(0.42)), float(Ground.Straw)).mul(readGroundScanWhere(isStraw, vec2(at.x.mul(0.52).add(at.y.mul(0.07)).add(0.31), at.y.mul(0.2)), float(Ground.Straw)).mul(0.7).add(0.3)) as any;
     const weathered = mix(tint.xyz, (vec3 as any)(dot(tint.xyz, vec3(0.4, 0.45, 0.15))).mul(vec3(1.1, 0.96, 0.66)), smoothstep(0.35, 0.65, blotch).mul(0.42).add(0.06)) as any;
     color = mix(color, weathered.mul(mix(vec3(1), straws, 0.9)), isHay);
     const isTin = max(isSkin(skin, Skin.Tin), isSkin(skin, Skin.Sail)) as any;
@@ -61,9 +63,10 @@ export function paintSkin(tint: any, at: any, local: any, own: any, weather: any
 /** The same for what has been torn loose already: its broken ends are raw. */
 export function paintLoot(tint: any, at: any, local: any, own: any, weather: any) {
     const isEnd = step(Skin.TornBoards - 0.5, tint.w) as any;
-    return mix(paintSkin(vec4(tint.xyz, mix(tint.w, float(Skin.Timber), isEnd)), at, local, own, weather).color, rawWood(at), isEnd);
+    return mix(paintSkin(vec4(tint.xyz, mix(tint.w, float(Skin.Timber), isEnd)), at, local, own, weather).color, rawWood(at, isEnd), isEnd);
 }
-const rawWood = (at: any): any => vec3(0.38, 0.262, 0.15).mul(readBuildScan(at.mul(vec2(2.2, 0.35)), float(Build.Planks)));
+/** Looked at only where `much` of it shows. */
+const rawWood = (at: any, much: any): any => vec3(0.38, 0.262, 0.15).mul(readBuildScanWhere(much.greaterThan(0), at.mul(vec2(2.2, 0.35)), float(Build.Planks)));
 
 //  Where a truck went in, beside the thing's middle: metres along its own way and across it, in one number below 0, so a
 //  thing takes no more of the card's inputs than it has.
@@ -303,7 +306,7 @@ export function makePropMaterial(kind: Stand, isBare = false) {
     if (isLeafy) {
         const isLeaf = step(Skin.Leaf - 0.5, seenTint.w) as any;
         const spray = readSprays(at) as any;
-        const bark = isBare ? vec3(0.8) : readBuildScan(at.div(1.3), float(Build.Bark)) as any;
+        const bark = isBare ? vec3(0.8) : readBuildScanWhere(isLeaf.lessThan(0.5), at.div(1.3), float(Build.Bark)) as any;
         const away = length(positionWorld.sub(cameraPosition)) as any;
         const hue = mix(vec3(1.22, 0.95, 0.72), vec3(0.86, 1.02, 1.04), spray.g.mul(0.55).add(number.mul(0.45)));
         const leaf = seenTint.xyz.mul(spray.r.mul(2.6)).mul(hue);
@@ -369,7 +372,8 @@ export function makePropMaterial(kind: Stand, isBare = false) {
     const under = mix(seenTint.w, mix(float(Skin.Boards), float(Skin.Siding), step(Skin.TornSiding - 0.5, seenTint.w)), isEnd) as any;
     const painted = paintSkin(vec4(seenTint.xyz, under), at, local, number, varying(own.z));
     const snapped = varying(smoothstep(0, 0.12, particleClock.sub(broke.x).sub(min(waits, own.w.mul(0.5))))) as any;
-    painted.color = mix(painted.color, rawWood(at), isEnd.mul(snapped));
+    const raws = isEnd.mul(snapped) as any;
+    painted.color = mix(painted.color, rawWood(at, raws), raws);
     //  Dirt splashed up from the ground.
     const grime = mix(vec3(0.5, 0.44, 0.38), vec3(1), smoothstep(0, 1.4, local.y.add(painted.detail.z.sub(0.5).mul(0.5))));
     const bumped = bumpNormal(normalView, at, painted.detail.xy.mul(painted.isScanned).mul(0.8)) as any;
@@ -379,12 +383,13 @@ export function makePropMaterial(kind: Stand, isBare = false) {
     material.normalNode = bumped;
     material.roughnessNode = mix(float(0.93), float(0.5), painted.isTin.mul(painted.rust.oneMinus())).sub(isGlass.mul(0.6));
     //  Tin and glass hold the sky.
-    const sheen = pow(clamp(float(1).add(dot(eye, normalize(normalWorld))), 0, 1), 3).mul(0.5).add(0.05) as any;
-    const mirrored = readReflectedSky(reflect(eye, normalize(normalWorld)), float(0.4)) as any;
+    const holds = isGlass.add(painted.isTin.mul(painted.rust.oneMinus()).mul(0.55)) as any;
+    const mirrored = lookWhere(holds.greaterThan(0), vec3(0), () => {
+        const sheen = pow(clamp(float(1).add(dot(eye, normalize(normalWorld))), 0, 1), 3).mul(0.5).add(0.05) as any;
+        return (readReflectedSky(reflect(eye, normalize(normalWorld)), float(0.4)) as any).mul(sheen).mul(holds);
+    });
     const flicker = sin(seconds.mul(11).add(number.mul(50))).mul(0.08).add(1);
     material.emissiveNode = mirrored
-        .mul(sheen)
-        .mul(isGlass.add(painted.isTin.mul(painted.rust.oneMinus()).mul(0.55)))
         .add(seenTint.xyz.mul(isLit).mul(1.7).mul(flicker))
         .add(painted.color.mul(isSkin(painted.skin, Skin.Cloth).mul(0.25).add(varying(smoothstep(0, 0.4, age)).mul(0.1))));
     return withAir(material, varying(smoothstep(0.3, 1.5, age).mul(flight.rest.oneMinus())));

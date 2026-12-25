@@ -2,9 +2,10 @@ import { runAfterLoadingScreen } from "@spawnite/engine";
 import { forFilm } from "../film";
 import { startJob } from "../load/jobs";
 import { isPhone } from "../phone";
+import { slopesOf, workedOut } from "../where";
 import { readScan } from "./scanRead";
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, UnsignedByteType } from "three";
-import { float, int, texture, vec3 } from "three/tsl";
+import { float, Fn, If, int, texture, vec3 } from "three/tsl";
 
 //  Scanned surfaces, packed by tools/pack_scans.py: a color layer holds each
 //  spot over the scan's own mean, so what reads it keeps its own palette, and
@@ -67,17 +68,38 @@ const groundDetail = isPhone ? load("land-ground-detail-small.webp", 512, 6, tru
 const build = load("land-build.webp", 512, 7);
 const buildDetail = load("land-build-detail.webp", 512, 7, isPhone);
 
-const readColor = (from: DataArrayTexture, uv: any, layer: any): any => {
-    const held = (texture(from, uv) as any).depth(int(layer)).rgb;
+type Slopes = readonly [any, any];
+const look = (from: DataArrayTexture, uv: any, layer: any, slopes?: Slopes): any => {
+    const held = (texture(from, uv) as any).depth(int(layer));
+    return (slopes ? held.grad(...slopes) : held).rgb;
+};
+const readColor = (from: DataArrayTexture, uv: any, layer: any, slopes?: Slopes): any => {
+    const held = look(from, uv, layer, slopes);
     return held.mul(held).mul(4);
 };
 /** xy the slope, z the height 0 to 1. */
-const readDetail = (from: DataArrayTexture, uv: any, layer: any): any => {
-    const held = (texture(from, uv) as any).depth(int(layer)).rgb;
+const readDetail = (from: DataArrayTexture, uv: any, layer: any, slopes?: Slopes): any => {
+    const held = look(from, uv, layer, slopes);
     return vec3(held.xy.sub(0.5).mul(2), held.z);
 };
 export const readGroundScan = (uv: any, layer: any) => readColor(ground, uv, layer);
 export const readGroundDetail = (uv: any, layer: any) => readDetail(groundDetail, uv, layer);
 export const readBuildScan = (uv: any, layer: any) => readColor(build, uv, layer);
 export const readBuildDetail = (uv: any, layer: any) => readDetail(buildDetail, uv, layer);
+/** A scan read only where `is` holds, and `plain` elsewhere. How sharp it is there is told by its slopes, taken before. */
+const readWhere = (read: typeof readColor, from: DataArrayTexture, plain: () => any) => (is: any, uv: any, layer: any): any =>
+    (Fn(() => {
+        const slopes = slopesOf(uv);
+        //  What picks the scan is read by others too.
+        const which = workedOut(layer, float(0));
+        const said = plain().toVar() as any;
+        If(is, () => {
+            said.assign(read(from, uv, which, slopes));
+        });
+        return said;
+    }) as any)().toVar();
+export const readGroundScanWhere = readWhere(readColor, ground, () => vec3(1));
+export const readGroundDetailWhere = readWhere(readDetail, groundDetail, () => vec3(0, 0, 0.5));
+export const readBuildScanWhere = readWhere(readColor, build, () => vec3(1));
+export const readBuildDetailWhere = readWhere(readDetail, buildDetail, () => vec3(0, 0, 0.5));
 void float;

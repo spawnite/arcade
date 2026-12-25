@@ -7,6 +7,7 @@ import { shown } from "../scene";
 import { meetsAt } from "./join";
 import { readStormNoise } from "./noise";
 import { canBeMany, storms } from "./storms";
+import { workedOut } from "../where";
 
 //  The last storm of a match burns: it glows from inside, from the foot up, and leaves a strip of burning ground.
 
@@ -83,12 +84,15 @@ const readCracks = (p: any, bend: any, far: any): any =>
         return smoothstep(wide, wide.mul(0.2), gap).mul(float(0.075).div(wide)).add(smoothstep(0.42, 0, gap).mul(0.07));
     })();
 
+/** Whether `p` lies in the round about all of the strip. */
+export const mayBurn = (p: any): any => length(p.sub(about.xy)).lessThan(about.z);
 /** The ground of the strip at `p`: its light, and last what is left of its own color. `crumb` is its smallest light and dark,
  *  `far` its metres from the eye. It is a black crust that glows between its plates, and no flame stands on it. */
 export const readBurningLand = (p: any, _eye: any, fine: any, grit: any, seconds: any, isBare = false, _heave: any = float(0), crumb: any = grit, far: any = float(20)): any =>
     Fn(() => {
         const said = vec4(0, 0, 0, 1).toVar() as any;
-        If(length(p.sub(about.xy)).lessThan(about.z), () => {
+        const small = workedOut(crumb, float(0));
+        If(mayBurn(p), () => {
             const noise = readStormNoise();
             const read = (x: any, y: any, z: any): any => texture3D(noise, vec3(x, y, z), 0).r;
             const low = readStrip(p).toVar() as any;
@@ -98,7 +102,7 @@ export const readBurningLand = (p: any, _eye: any, fine: any, grit: any, seconds
             //  What the glow throws on the soil round it.
             const lit = smoothstep(-6, 1, low.x).mul(young.mul(0.75).add(0.25)).mul(smoothstep(1, 0.8, low.y)).mul(drift.mul(1.3).add(0.2)).mul(isIn.oneMinus()) as any;
             //  Burnt stubble, brown in one place and gone to gray in the next, as fine as the soil under it.
-            const fleck = smoothstep(0.15, 0.95, isBare ? crumb : crumb.mul(0.7).add(grit.mul(0.3))).toVar() as any;
+            const fleck = smoothstep(0.15, 0.95, isBare ? small : small.mul(0.7).add(grit.mul(0.3))).toVar() as any;
             const ash = mix(vec3(0.019, 0.0115, 0.0065), vec3(0.032, 0.031, 0.03), smoothstep(0.3, 0.68, fine)).mul(fleck.add(0.16)).mul(isIn) as any;
             const light = vec3(1, 0.27, 0.02).mul(lit).mul(fine.mul(0.6).add(grit.mul(0.7))).mul(0.16).add(ash).toVar() as any;
             If(low.x.greaterThan(-0.2), () => {

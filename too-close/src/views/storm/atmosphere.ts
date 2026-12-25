@@ -134,44 +134,48 @@ export const skyBroad = /*@__PURE__*/ makeSkyBehind(false);
 /** The open sky past the storm: the strip, with banks of broken cloud whose
  *  sun side burns. Only the sky's picture draws it, never the air. */
 const makeOpenSky = (isBare: boolean) => Fn(([rd]: [any]) => {
-    const noise = isBare ? readStormNoise() : readRedNoise();
-    const up = max(rd.y, 0);
-    const flat = normalize(vec2(rd.x, rd.z).add(1e-5));
-    const sunFlat = normalize(vec2(u.sun.x, u.sun.z));
-    const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
-    //  Banks that keep their round shape down to the horizon, where a flat
-    //  deck would be drawn out into smears.
-    const plane = vec2(rd.x, rd.z).div(up.mul(0.62).add(0.44)).mul(1.25);
-    const t = u.seconds;
-    //  Wind has pulled the banks about, so no edge runs straight.
-    const pull = (isBare ? vec4(0.5) : texture3D(readStormNoise(), vec3(plane.x.mul(0.31), t.mul(0.0015).add(0.55), plane.y.mul(0.31)), 0)) as any;
-    const spot = plane.add(vec2(pull.r, pull.a).sub(0.5).mul(0.16)).toVar();
-    const bank = (at: any) =>
-        texture3D(noise, vec3(at.x.mul(0.17), t.mul(0.0012).add(up.mul(0.35)), at.y.mul(0.17)), 0).r.mul(0.62)
-            .add(texture3D(noise, vec3(at.x.mul(0.46), t.mul(0.002).add(0.4), at.y.mul(0.46)), 0).r.mul(0.38));
-    const puff = (at: any) =>
-        texture3D(noise, vec3(at.x.mul(1.25), t.mul(0.003).add(0.7), at.y.mul(1.25)), 0).r.mul(0.5)
-            .add(texture3D(noise, vec3(at.x.mul(2.9), t.mul(0.004).add(0.2), at.y.mul(2.9)), 0).r.mul(0.32))
-            .add(texture3D(noise, vec3(at.x.mul(6.7), t.mul(0.005).add(0.9), at.y.mul(6.7)), 0).r.mul(0.18));
-    const big = bank(spot).toVar();
-    const small = (isBare ? texture3D(noise, vec3(spot.x.mul(1.9), t.mul(0.003).add(0.7), spot.y.mul(1.9)), 0).r : puff(spot)).toVar();
-    const here = big.add(small.sub(0.5).mul(0.34)).toVar();
-    //  Lit on the side that faces the sun, the bank and each puff on it.
-    //  Broken only where the sun gets in. Away from it the storm has shut the
-    //  sky: one heavy lid, with a pale line of air left under it.
-    const shut = smoothstep(0.86, 0.42, toward).toVar() as any;
-    const open = shut.mul(0.2) as any;
-    const cover = smoothstep(float(0.4).sub(open), float(0.465).sub(open.mul(0.55)), here).mul(mix(smoothstep(0.01, 0.06, up), smoothstep(0.035, 0.16, up.add(small.sub(0.5).mul(0.12))), shut)).toVar() as any;
-    const readLit = () => clamp(big.sub(bank(spot.add(sunFlat.mul(0.24)))).mul(5.5).add(isBare ? small.sub(0.5) : small.sub(puff(spot.add(sunFlat.mul(0.055)))).mul(2.6)).add(0.34), 0, 1);
-    const lit = (isBare ? readLit() : float(0).toVar()) as any;
-    if (!isBare)
-        If(cover.greaterThan(0), () => {
-            lit.assign(readLit());
-        });
-    const sky = skyBehind(rd);
-    const shade = mix(vec3(0.034, 0.05, 0.07), vec3(0.19, 0.095, 0.1), smoothstep(0.45, 0.97, toward));
-    const fire = mix(vec3(0.115, 0.135, 0.165), vec3(2.4, 1.05, 0.38), smoothstep(0.5, 0.96, toward));
-    return mix(sky, mix(shade, fire, lit.mul(lit)).mul(u.dusk), cover.mul(mix(float(0.9), float(0.97), shut)));
+    const said = skyBehind(rd).toVar() as any;
+    //  No bank hangs under the horizon, so there nothing is looked for.
+    If(rd.y.greaterThan(0), () => {
+        const noise = isBare ? readStormNoise() : readRedNoise();
+        const up = max(rd.y, 0);
+        const flat = normalize(vec2(rd.x, rd.z).add(1e-5));
+        const sunFlat = normalize(vec2(u.sun.x, u.sun.z));
+        const toward = dot(flat, sunFlat).mul(0.5).add(0.5);
+        //  Banks that keep their round shape down to the horizon, where a flat
+        //  deck would be drawn out into smears.
+        const plane = vec2(rd.x, rd.z).div(up.mul(0.62).add(0.44)).mul(1.25);
+        const t = u.seconds;
+        //  Wind has pulled the banks about, so no edge runs straight.
+        const pull = (isBare ? vec4(0.5) : texture3D(readStormNoise(), vec3(plane.x.mul(0.31), t.mul(0.0015).add(0.55), plane.y.mul(0.31)), 0)) as any;
+        const spot = plane.add(vec2(pull.r, pull.a).sub(0.5).mul(0.16)).toVar();
+        const bank = (at: any) =>
+            texture3D(noise, vec3(at.x.mul(0.17), t.mul(0.0012).add(up.mul(0.35)), at.y.mul(0.17)), 0).r.mul(0.62)
+                .add(texture3D(noise, vec3(at.x.mul(0.46), t.mul(0.002).add(0.4), at.y.mul(0.46)), 0).r.mul(0.38));
+        const puff = (at: any) =>
+            texture3D(noise, vec3(at.x.mul(1.25), t.mul(0.003).add(0.7), at.y.mul(1.25)), 0).r.mul(0.5)
+                .add(texture3D(noise, vec3(at.x.mul(2.9), t.mul(0.004).add(0.2), at.y.mul(2.9)), 0).r.mul(0.32))
+                .add(texture3D(noise, vec3(at.x.mul(6.7), t.mul(0.005).add(0.9), at.y.mul(6.7)), 0).r.mul(0.18));
+        const big = bank(spot).toVar();
+        const small = (isBare ? texture3D(noise, vec3(spot.x.mul(1.9), t.mul(0.003).add(0.7), spot.y.mul(1.9)), 0).r : puff(spot)).toVar();
+        const here = big.add(small.sub(0.5).mul(0.34)).toVar();
+        //  Lit on the side that faces the sun, the bank and each puff on it.
+        //  Broken only where the sun gets in. Away from it the storm has shut the
+        //  sky: one heavy lid, with a pale line of air left under it.
+        const shut = smoothstep(0.86, 0.42, toward).toVar() as any;
+        const open = shut.mul(0.2) as any;
+        const cover = smoothstep(float(0.4).sub(open), float(0.465).sub(open.mul(0.55)), here).mul(mix(smoothstep(0.01, 0.06, up), smoothstep(0.035, 0.16, up.add(small.sub(0.5).mul(0.12))), shut)).toVar() as any;
+        const readLit = () => clamp(big.sub(bank(spot.add(sunFlat.mul(0.24)))).mul(5.5).add(isBare ? small.sub(0.5) : small.sub(puff(spot.add(sunFlat.mul(0.055)))).mul(2.6)).add(0.34), 0, 1);
+        const lit = (isBare ? readLit() : float(0).toVar()) as any;
+        if (!isBare)
+            If(cover.greaterThan(0), () => {
+                lit.assign(readLit());
+            });
+        const shade = mix(vec3(0.034, 0.05, 0.07), vec3(0.19, 0.095, 0.1), smoothstep(0.45, 0.97, toward));
+        const fire = mix(vec3(0.115, 0.135, 0.165), vec3(2.4, 1.05, 0.38), smoothstep(0.5, 0.96, toward));
+        said.assign(mix(said, mix(shade, fire, lit.mul(lit)).mul(u.dusk), cover.mul(mix(float(0.9), float(0.97), shut))));
+    });
+    return said;
 });
 
 /** Which storm is meant: its foot (x, z, grown), its top's offset, and with more than one, what sets

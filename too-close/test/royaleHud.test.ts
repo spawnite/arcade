@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { PerspectiveCamera, Vector3 } from "three";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { CarMode } from "../src/car/drive";
-import { buildHud } from "../src/hud/chaseHud";
+import { buildHud } from "../src/hud/buildHud";
 import type { Match, MatchTruck } from "../src/hud/match";
 import { CallTone, readClock } from "../src/round/calls";
 import { Line, RoundPhase } from "../src/round/roundRecord";

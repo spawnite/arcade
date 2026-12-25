@@ -7,7 +7,7 @@ import { aloftOf, withPlainAir } from "./air";
 //  its air worked out at the corners, one pass, and lit by this game's own three
 //  lights. The engine lights a scene with a sun and a sky of its own, which this
 //  game turns to nothing, but their shadows and clouds stay in every shader.
-//  The material itself is never touched, so the other levels keep theirs.
+//  The other levels keep the material itself, and take no more than these lights.
 
 /** What a twin draws in place of its material's own nodes. */
 const nodes = new WeakMap<object, Partial<NodeMaterial>>();
@@ -45,7 +45,7 @@ function twinOf(material: Worn, own: unknown): NodeMaterial {
 const worn = new WeakMap<Mesh, { material: Mesh["material"]; geometry: BufferGeometry }>();
 export function makeWardrobe(own: Light[]) {
     const node = lights(own) as unknown;
-    /** Puts all under `root` in its plain twin, or back in its own. */
+    /** Puts all under `root` in its plain twin, or back in its own, lit by this game's lights alone. */
     return (root: Object3D, isBare: boolean) =>
         root.traverse((one) => {
             const mesh = one as Mesh;
@@ -54,6 +54,7 @@ export function makeWardrobe(own: Light[]) {
                 const was = worn.get(mesh);
                 if (was) Object.assign(mesh, was);
                 worn.delete(mesh);
+                for (const each of [mesh.material].flat() as Worn[]) if (each.lights && each.lightsNode !== node) Object.assign(each, { lightsNode: node, needsUpdate: true });
                 return;
             }
             const { material, geometry } = mesh;

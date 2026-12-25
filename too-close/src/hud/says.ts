@@ -1,5 +1,5 @@
 //  Every message of a match of the royale, by its moment: here and nowhere else. The middle of the picture is one slot and
-//  has one of them at a time: matchWords.ts says which and when, chaseHud.ts and OutCard.tsx draw it. `big` is what a
+//  has one of them at a time: matchWords.ts says which and when, buildHud.ts and OutCard.tsx draw it. `big` is what a
 //  driver reads at a glance, and `small` the one thing to know beside it: only for one who is out or at the end. A driver
 //  reads one sentence at a time (`readSlot`).
 

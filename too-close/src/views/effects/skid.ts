@@ -24,9 +24,9 @@ const look = new BufferAttribute(new Float32Array(most * 16), 4).setUsage(often)
 /** Which it was of all marks, so the oldest fade before they are taken. */
 const born = new BufferAttribute(new Float32Array(most * 4).fill(-1e6), 1).setUsage(often) as BufferAttribute;
 const laid = uniform(0);
+const shape = new BufferGeometry();
 
 function makeMarks() {
-    const shape = new BufferGeometry();
     const order: number[] = [];
     for (let each = 0; each < most; each++) order.push(each * 4, each * 4 + 1, each * 4 + 2, each * 4 + 1, each * 4 + 3, each * 4 + 2);
     shape.setIndex(order);
@@ -107,6 +107,8 @@ export function stepSkids() {
         }
     }
     skids.visible = laid.value > 0 || isWarming();
+    //  Marks not yet laid have no size, and are not sent.
+    shape.setDrawRange(0, Math.min(most, Math.max(1, laid.value)) * 6);
     fresh.send();
 }
 

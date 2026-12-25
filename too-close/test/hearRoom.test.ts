@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { noLine, stepLine, type Line } from "../src/hud/lostLine";
+import { noLine, stepLine, type Line } from "../src/hud/hearRoom";
 
 /** The page's pictures beside a line that brings something at each of `heard`, in seconds. The engine publishes once a
  *  second what the last second brought. `gap` is a picture's length at a moment. */

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { PerspectiveCamera } from "three";
 import { beforeEach, expect, it, onTestFinished } from "vitest";
-import { buildHud } from "../src/hud/chaseHud";
+import { buildHud } from "../src/hud/buildHud";
 import { Line, RoundPhase } from "../src/round/roundRecord";
 import { shown } from "../src/views/scene";
 

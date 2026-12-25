@@ -62,6 +62,7 @@ import { readStormNoise } from "./noise";
 import { readFirst } from "./nearest";
 import { stepOthers } from "./others";
 import { areMany } from "./storms";
+import { lookWhere, workedOut } from "../where";
 
 const u = stormUniforms;
 
@@ -219,8 +220,8 @@ const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
         const light = readScanOn(at, relief, facing) as any;
         return own ? light.mul(select(abs(own.sub(scanSpot.own)).lessThan(0.5), float(1), float(0))) : light;
     };
-    //  Most of the screen has no funnel on it, and pays nothing.
-    If(shown.greaterThan(0.004), () => {
+    //  Most of the screen has no funnel on it, and pays nothing. Bare, so thin a storm takes no streak either.
+    If(shown.greaterThan(isBare ? 0.1 : 0.004), () => {
     const noise = readStormNoise();
     const rd = readWay().toVar();
     const flat = vec2(rd.x, rd.z);
@@ -267,8 +268,8 @@ const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
     //  It winds a whole number of times, so it meets itself.
     const spun = round.sub(t.mul(0.258)).toVar() as any;
     //  Its strands bunch and part: none runs straight for long.
-    const waver = texture3D(noise, vec3(spun.mul(3), h.div(26).sub(t.mul(0.16)), float(0.62)), 0).r.sub(0.5).mul(3.4) as any;
-    const wind = (around: number, tall: number, rise: number, lit: number) => {
+    const readWaver = () => (texture3D(noise, vec3(spun.mul(3), h.div(26).sub(t.mul(0.16)), float(0.62)), 0).r as any).sub(0.5).mul(3.4);
+    const wind = (waver: any, around: number, tall: number, rise: number, lit: number) => {
         const at = vec3(spun.mul(around), h.add(waver).div(tall).add(spun.mul(Math.round(62 / tall))).sub(t.mul(rise)), t.mul(0.05).add(around * 0.137));
         const here = texture3D(noise, at, 0) as any;
         const above = texture3D(noise, at.add(vec3(lit, 0.06, 0)), 0) as any;
@@ -278,33 +279,45 @@ const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
     const across = arm.x.mul(way.y).sub(arm.y.mul(way.x));
     //  Over a few degrees where it faces the sun, or its light would turn on a line there.
     const lean = clamp(across.div(max(length(arm).mul(length(way)), 0.001)).mul(4), -1, 1).mul(0.03) as any;
-    const big = layer(isBare ? 9 : 5, isBare ? 9 : 15, 0.3, lean) as any;
+    const isRead = scanUniforms.strength.add(scanUniforms.mineStrength).greaterThan(0) as any;
     if (isBare) {
-        //  One layer of lumps, and the reading's ring over them.
-        const settled = smoothstep(-0.1, 0.6, square).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, 2.5, p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(0.3, 0.06, loose)).mul(clear);
-        const lit = clamp(float(1).add(big.x.sub(0.5).mul(0.7)).add(big.y.mul(1.6)), 0.4, 1.8);
-        said.assign(vec4(mix(float(1), lit, settled) as any, float(0.5), readLight(p, big.x, square, which.own) as any));
+        const settled = smoothstep(-0.1, 0.6, square).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, 2.5, p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(0.3, 0.06, loose)).mul(clear).toVar() as any;
+        //  Where it has no share and no reading lies on it, no lump is looked for.
+        If(settled.greaterThan(0).or(isRead), () => {
+            //  One layer of lumps, and the reading's ring over them.
+            const big = layer(9, 9, 0.3, lean).toVar() as any;
+            const lit = clamp(float(1).add(big.x.sub(0.5).mul(0.7)).add(big.y.mul(1.6)), 0.4, 1.8);
+            said.assign(vec4(mix(float(1), lit, settled) as any, float(0.5), readLight(p, big.x, square, which.own) as any));
+        });
         return;
     }
-    const fine = wind(9, 5.2, 0.5, lean) as any;
-    const near = smoothstep(120, 45, away) as any;
-    //  Beside it, threads a hand wide and black creases between them: they
-    //  are what a driver sees spin.
-    const thread = wind(16, 1.9, 1.1, lean) as any;
+    const near = smoothstep(120, 45, away).toVar() as any;
     const beside = smoothstep(62, 26, away).toVar() as any;
-    //  Billows a car's size, that the strands only tear at: cloud and dirt,
-    //  and nowhere combed.
-    const lump = layer(9, 9, 0.35, lean) as any;
-    const torn = smoothstep(0.4, 0.62, texture3D(noise, vec3(spot.mul(6), h.div(21).add(0.3), float(0.85)), 0).r as any).mul(0.8).add(0.2).toVar() as any;
-    const height = mix(mix(big.x.mul(0.6).add(lump.x.mul(0.4)), big.x.mul(0.4).add(lump.x.mul(0.35)).add(fine.x.mul(0.25)), near), big.x.mul(0.25).add(lump.x.mul(0.35)).add(fine.x.mul(0.25)).add(thread.x.mul(0.15)), beside).toVar();
-    const relief = big.y.mul(mix(float(0.9), float(1.7), beside)).add(fine.y.mul(mix(torn.mul(0.8), torn.mul(1.5), beside)).mul(near)).add(lump.y.mul(mix(float(1.5), float(2.1), beside))).add(thread.y.mul(0.9).mul(beside).mul(torn));
-    const crease = smoothstep(0.48, 0.34, height).mul(beside).mul(0.16);
-    const light = float(1).add(height.sub(0.5).mul(mix(float(0.6), float(0.7), beside))).add(relief.mul(mix(float(1), float(0.5), beside))).mul(crease.oneMinus());
+    /** Metres of the face from a dot to the next. */
+    const coarse = workedOut(length(fwidth(p)), float(0));
     //  Gone right at the lens, far off, and up in the cloud.
-    //  Some ridges catch the light and most do not.
-    const some = smoothstep(0.3, 0.7, texture3D(noise, vec3(spot.mul(2), h.div(70), float(0.4)), 0).r as any).mul(0.75).add(0.25) as any;
-    const share = smoothstep(mix(float(0.12), float(-0.1), beside), 0.6, square).mul(mix(some, float(1), beside.mul(0.45))).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, mix(float(2.5), float(17), smoothstep(-0.12, -0.45, rd.y)), p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(1.1, 0.35, length(fwidth(p)))).mul(smoothstep(0.3, 0.06, loose)).mul(u.crisp).mul(clear);
-    said.assign(vec4(mix(float(1), clamp(light, 0.4, 1.8), share) as any, mix(mix(float(0.5), height, share), height.sub(0.5).mul(1.8).add(0.5), beside) as any, readLight(p, height, square, which.own) as any));
+    const settled = smoothstep(mix(float(0.12), float(-0.1), beside), 0.6, square).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, mix(float(2.5), float(17), smoothstep(-0.12, -0.45, rd.y)), p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(1.1, 0.35, coarse)).mul(smoothstep(0.3, 0.06, loose)).mul(u.crisp).mul(clear).toVar() as any;
+    //  Where none of it shows and no reading lies on it, nothing is looked for. Beside it the soft edge tears along it too.
+    If(settled.greaterThan(0).or(beside.greaterThan(0)).or(isRead), () => {
+        const big = layer(5, 15, 0.3, lean) as any;
+        const waver = lookWhere(near.greaterThan(0), float(0), readWaver);
+        const fine = lookWhere(near.greaterThan(0), vec2(0.5, 0), () => wind(waver, 9, 5.2, 0.5, lean), waver);
+        //  Beside it, threads a hand wide and black creases between them: they
+        //  are what a driver sees spin.
+        const thread = lookWhere(beside.greaterThan(0), vec2(0.5, 0), () => wind(waver, 16, 1.9, 1.1, lean));
+        //  Billows a car's size, that the strands only tear at: cloud and dirt,
+        //  and nowhere combed.
+        const lump = layer(9, 9, 0.35, lean) as any;
+        const torn = smoothstep(0.4, 0.62, texture3D(noise, vec3(spot.mul(6), h.div(21).add(0.3), float(0.85)), 0).r as any).mul(0.8).add(0.2).toVar() as any;
+        const height = mix(mix(big.x.mul(0.6).add(lump.x.mul(0.4)), big.x.mul(0.4).add(lump.x.mul(0.35)).add(fine.x.mul(0.25)), near), big.x.mul(0.25).add(lump.x.mul(0.35)).add(fine.x.mul(0.25)).add(thread.x.mul(0.15)), beside).toVar();
+        const relief = big.y.mul(mix(float(0.9), float(1.7), beside)).add(fine.y.mul(mix(torn.mul(0.8), torn.mul(1.5), beside)).mul(near)).add(lump.y.mul(mix(float(1.5), float(2.1), beside))).add(thread.y.mul(0.9).mul(beside).mul(torn));
+        const crease = smoothstep(0.48, 0.34, height).mul(beside).mul(0.16);
+        const light = float(1).add(height.sub(0.5).mul(mix(float(0.6), float(0.7), beside))).add(relief.mul(mix(float(1), float(0.5), beside))).mul(crease.oneMinus());
+        //  Some ridges catch the light and most do not.
+        const some = smoothstep(0.3, 0.7, texture3D(noise, vec3(spot.mul(2), h.div(70), float(0.4)), 0).r as any).mul(0.75).add(0.25) as any;
+        const share = settled.mul(mix(some, float(1), beside.mul(0.45)));
+        said.assign(vec4(mix(float(1), clamp(light, 0.4, 1.8), share) as any, mix(mix(float(0.5), height, share), height.sub(0.5).mul(1.8).add(0.5), beside) as any, readLight(p, height, square, which.own) as any));
+    });
     });
     return said;
 });
@@ -313,7 +326,7 @@ const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
  *  picture. */
 export function createStorm(isBare: boolean) {
     const group = new Group();
-    const sky = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false, depthTest: isBare });
+    const sky = new MeshBasicNodeMaterial({ side: BackSide, depthWrite: false });
     //  Past the land's end, under the horizon, the sky alone: the funnel is
     //  laid over it as over the land.
     const skyward = readWay();
@@ -322,21 +335,20 @@ export function createStorm(isBare: boolean) {
     const readPicture = () => readSoftly(isBare);
     const domed = readPicture().toVar();
     const isWhole = max(smoothstep(0, 0.14, skyward.y), smoothstep(0.04, 0, domed.a));
-    sky.colorNode = isBare
-        ? Fn(() => {
-              //  Only a band over the horizon shows the plain sky at all.
-              const share = select(skyward.y.lessThan(0), float(0), isWhole).toVar() as any;
-              const seen = domed.rgb.toVar() as any;
-              If(share.lessThan(1), () => {
-                  seen.assign(mix(skyBehind(skyward), seen, share));
-              });
-              return seen;
-          })()
-        : select(skyward.y.lessThan(0), skyBehind(skyward), mix(skyBehind(skyward), domed.rgb, isWhole));
+    sky.colorNode = Fn(() => {
+        //  Before the horizon is asked for, or a side of that would look at the picture once more.
+        const seen = domed.rgb.toVar() as any;
+        //  Only a band over the horizon shows the plain sky at all.
+        const share = select(skyward.y.lessThan(0), float(0), isWhole).toVar() as any;
+        If(share.lessThan(1), () => {
+            seen.assign(mix(skyBehind(skyward), seen, share));
+        });
+        return seen;
+    })();
     sky.fog = false;
     const dome = new Mesh(new SphereGeometry(5000, 24, 12), sky);
-    //  Bare, last of all that is solid: only what nothing stands before is worked out.
-    dome.renderOrder = isBare ? 60 : -100;
+    //  Last of all that is solid: only what nothing stands before is worked out.
+    dome.renderOrder = 60;
     dome.frustumCulled = false;
     /** The funnel before the sky, for one storm or for more. */
     const makeVeil = (isMany: boolean) => {
@@ -351,26 +363,32 @@ export function createStorm(isBare: boolean) {
         const share = bright.sub((isBare ? (varying(dot(skyBroad(readCornerWay()), weigh)) as any) : dot(skyBehind(way), weigh)).mul(seen.a.oneMinus())).div(bright.mul(max(seen.a, 0.04)));
         const alone = seen.rgb.mul(clamp(share, 0.12, 1.4));
         const grain = makeGrain(isBare, isMany)(seen.a).toVar() as any;
-        front.colorNode = mix(alone, seen.rgb, smoothstep(0, 0.14, way.y)).mul(mix(float(1), grain.x, smoothstep(0.1, 0.6, seen.a))).add(mix(scanUniforms.color as any, vec3(1), grain.w).mul(grain.z.max(0)).add((scanUniforms.mineColor as any).mul(grain.z.negate().max(0))).mul(smoothstep(0.2, 0.8, seen.a)));
+        const color = mix(alone, seen.rgb, smoothstep(0, 0.14, way.y)).mul(mix(float(1), grain.x, smoothstep(0.1, 0.6, seen.a))).add(mix(scanUniforms.color as any, vec3(1), grain.w).mul(grain.z.max(0)).add((scanUniforms.mineColor as any).mul(grain.z.negate().max(0))).mul(smoothstep(0.2, 0.8, seen.a)));
         //  A soft edge tears along the same streaks.
         const thin = seen.a.mul(seen.a.oneMinus()).mul(4) as any;
-        const deep = isBare ? undefined : (clamp(viewZToPerspectiveDepth(makeFunnelDepth(8, 6, isMany)(way, seen.a).z, cameraNear, cameraFar), 0, 1).toVar() as any);
+        /** Most of the screen has no storm on it, and is done with after the first look. */
+        const isLaid = seen.a.greaterThan(isBare ? 0.004 : 0.001) as any;
+        const deep = isBare
+            ? undefined
+            : (Fn(() => {
+                  const said = float(1).toVar() as any;
+                  If(isLaid, () => {
+                      said.assign(clamp(viewZToPerspectiveDepth(makeFunnelDepth(8, 6, isMany)(way, seen.a).z, cameraNear, cameraFar), 0, 1));
+                  });
+                  return said;
+              })().toVar() as any);
         const laid = clamp(seen.a.add(grain.y.sub(0.5).mul(thin).mul(0.5)), 0, 1);
         //  A phone's card draws in tiles, and to read the depth in the middle of a
         //  picture it must put them all away and take them up again.
-        front.opacityNode = deep ? laid.mul(readCover(deep)) : laid;
-        if (isBare) {
-            //  Most of the screen has no storm on it, and is done with after the first look.
-            const [color, much] = [front.colorNode, front.opacityNode] as any[];
-            const painted = Fn(() => {
-                const said = vec4(0).toVar();
-                If(seen.a.greaterThan(0.004), () => {
-                    said.assign(vec4(color, much));
-                });
-                return said;
-            })().toVar() as any;
-            [front.colorNode, front.opacityNode] = [painted.rgb, painted.a];
-        }
+        const much = deep ? laid.mul(readCover(deep)) : laid;
+        const painted = Fn(() => {
+            const said = vec4(0).toVar();
+            If(isLaid, () => {
+                said.assign(vec4(color, much));
+            });
+            return said;
+        })().toVar() as any;
+        [front.colorNode, front.opacityNode] = [painted.rgb, painted.a];
         if (deep) front.depthNode = deep;
         else Object.assign(front, { vertexNode: layNet(isMany)() as any, side: DoubleSide });
         front.fog = false;

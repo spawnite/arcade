@@ -2,7 +2,7 @@ import { RoomStatus, useLoading, useRoom, useWorld, type World } from "@spawnite
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
 import { StandingTrait, standings } from "../round/roundRecord";
-import { noLine, stepLine } from "./lostLine";
+import { noLine, stepLine } from "./hearRoom";
 import "./lostLine.css";
 
 /** Every truck's way to its tornado, which the room alone writes. */

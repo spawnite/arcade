@@ -40,8 +40,9 @@ export const fieldsReady = startJob("fields").then((painted) => {
 /** x metres inside a field's border, y to a lane, z to a creek, w inside a yard. */
 export const readNear = (p: any): any => texture(nearSheet, p.div(patternSpan));
 /** rgb what grows, w how high it stands in metres. */
-export const readTint = (p: any): any => {
-    const held = texture(tintSheet, p.div(patternSpan)) as any;
+export const readTint = (p: any, slopes?: readonly [any, any]): any => {
+    const plain = texture(tintSheet, p.div(patternSpan)) as any;
+    const held = (slopes ? plain.grad(slopes[0].div(patternSpan), slopes[1].div(patternSpan)) : plain) as any;
     return vec4(held.rgb.mul(held.rgb), held.a.mul(255 / 200));
 };
 /** x the crop, y 1 where rows run along z, z the field's own number, w its
