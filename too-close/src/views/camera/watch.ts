@@ -5,6 +5,7 @@ import { drawnCars } from "../../car/car";
 import { readWatchable } from "../../royale/page";
 import { hasAllTrucks } from "../load/matchTrucks";
 import { shown } from "../scene";
+import { isBuildingMany } from "../storm/storms";
 import { makeMoments, Moment, readCover, isLeaving, isUnderWords, stepMoments, turnWatched, type Now } from "./moment";
 
 //  What the picture shows now, read from the world once a picture (moment.ts decides it): the camera, the dust and every
@@ -36,7 +37,7 @@ function readNow(world: World): Now {
         isMatch,
         isOut,
         //  A match's trucks are dealt in the step that starts it, and come in the next few.
-        hasPack: !isMatch || round.line !== Line.Off || (round.leg >= 0 && (round.phase !== RoundPhase.Ready || hasAllTrucks(world))),
+        hasPack: !isMatch || round.line !== Line.Off || (round.leg >= 0 && (round.phase !== RoundPhase.Ready || (hasAllTrucks(world) && !isBuildingMany()))),
         watchable,
         hasWatched: drawn.includes(state.watched),
         hasOwn: drawn.includes(mine?.seat ?? -1),

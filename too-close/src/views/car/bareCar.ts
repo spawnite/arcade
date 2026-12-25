@@ -4,7 +4,7 @@ import {
     positionWorld, pow, reflect, select, sign, sin, smoothstep, sqrt, step, texture, transformNormalToView, uniform, varying, varyingProperty, vec2, vec3, vec4,
 } from "three/tsl";
 import { cornerGoes, lampGoes, readName, readNumber, readRow, Row, sideGoes, turnBy } from "./carData";
-import { axleFront, axleRear, instrument, litCode, litGlow, tireRadius } from "./carShape";
+import { axleFront, axleRear, comesOut, instrument, litCode, litGlow, tireRadius } from "./carShape";
 import { ink, is, type joinTruck } from "./bareJoin";
 import { mudColor } from "./carSkin";
 import { round } from "./mirror";
@@ -106,7 +106,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
                 //  What a driver straps on stands alone: the folded instrument is out of sight until it opens.
                 const isCase = rig.greaterThan(3.5).and(rig.lessThan(8.5)).or(about(16)) as Any;
                 If(broken.z.abs().greaterThan(1.5).and(isCase), () => {
-                    p.assign(mix(foot, p, select(broken.z.lessThan(0), smoothstep(0.68, 0.86, mast.x), smoothstep(0, 0.12, mast.x))));
+                    p.assign(mix(foot, p, select(broken.z.lessThan(0), smoothstep(...comesOut, mast.x), smoothstep(0, 0.12, mast.x))));
                 });
                 //  A bumper off one bracket swings about the other.
                 If(rig.greaterThan(0.5).and(rig.lessThan(2.5)), () => {

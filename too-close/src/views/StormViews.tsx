@@ -13,12 +13,11 @@ import {
 import { setAir } from "./air";
 import { stepChase } from "./camera/chase";
 import { listenToMouse } from "./camera/look";
-import { stepWatch } from "./camera/watch";
+import { readDust, stepWatch } from "./camera/watch";
 import { stepFinish } from "./camera/finish";
 import { stepTopThree } from "./camera/topThree";
 import { winnerStage } from "./camera/winner";
 import { sight } from "./sight";
-import { afterShown } from "./load/shown";
 import { useWaitForSold, useWaitForTrucks } from "./load/matchTrucks";
 import { useWaitForStage } from "./load/waitForStage";
 import { stage } from "./stage";
@@ -60,10 +59,14 @@ import { useLevel } from "./useLevel";
 import { sunBox, sunWay } from "./sunBox";
 import { stepWarm } from "./warm";
 import { stepFlown } from "./storm/near";
-import { storms } from "./storm/storms";
+import { mayBuildMany, storms } from "./storm/storms";
 import { createStorm, setSoftness } from "./storm/stormView";
 import { stepFootTear } from "./effects/footTear";
 import { stepMeeting } from "./effects/meeting";
+
+const passPictures = async (count: number) => {
+    for (; count > 0; count--) await new Promise((resolve) => requestAnimationFrame(resolve));
+};
 
 function buildScene(isBare: boolean, onLate: (copies: Group) => void) {
     const root = new Group();
@@ -158,36 +161,35 @@ export function StormViews() {
         //  Three makes the map again at its new size.
         shadow.map?.setSize(drawn.sunMap, drawn.sunMap);
     }, [drawn, scene]);
-    //  What draws a second storm is built once the page plays and one may come, which the lobby settles, beside its
-    //  pictures: a load waits for none of it, and a round with one storm is drawn as ever. Until it is built a second
-    //  storm is not drawn.
+    //  What draws a second storm is built once one may come: with all the rest behind a match's loading screen, or behind
+    //  the dust as a match starts on this page (storms.ts). Until it is built a second storm is not drawn, and a round
+    //  with one is drawn as ever.
     const [mayCome, setMayCome] = useState(storms.mayCome);
+    const waited = useRef(0);
     const [veils, setVeils] = useState<Group>();
     useEffect(() => {
         storms.areReady = storms.hasFailed = false;
         setVeils(undefined);
-        if (!hasPlayed || !mayCome) return;
+        if (!mayCome) return;
         let isWanted = true;
-        const callOff = afterShown(1, () => {
-            const copy = new Group();
-            for (const one of scene.storm.readVeils()) copy.add(one.clone());
-            for (const one of copy.children) one.visible = true;
-            setVeils(copy);
-            atmosphere.buildMany(gl as unknown as WebGPURenderer).then(
-                () => {
-                    storms.areReady = isWanted;
-                },
-                (error: unknown) => {
-                    storms.hasFailed = true;
-                    console.error("The drawing of more than one storm was not built.", error);
-                },
-            );
-        });
+        const copy = new Group();
+        for (const one of scene.storm.readVeils()) copy.add(one.clone());
+        for (const one of copy.children) one.visible = true;
+        setVeils(copy);
+        //  The veil's copies are built in the pictures after this one.
+        Promise.all([atmosphere.buildMany(gl as unknown as WebGPURenderer), passPictures(4)]).then(
+            () => {
+                storms.areReady = isWanted;
+            },
+            (error: unknown) => {
+                storms.hasFailed = true;
+                console.error("The drawing of more than one storm was not built.", error);
+            },
+        );
         return () => {
             isWanted = false;
-            callOff();
         };
-    }, [scene, hasPlayed, mayCome, gl]);
+    }, [scene, mayCome, gl]);
     const soundRef = useRef<ReturnType<typeof createChaseSound>>(undefined);
     useEffect(() => {
         void PCFSoftShadowMap;
@@ -221,7 +223,10 @@ export function StormViews() {
         stepTopThree(world, Math.min(delta, 0.1));
         stepFinish(world, Math.min(delta, 0.1));
         stepShown(world, delta);
-        if (storms.mayCome && !mayCome) setMayCome(true);
+        if (storms.mayCome && !mayCome) {
+            waited.current += shown.delta;
+            if (mayBuildMany(hasPlayed, readDust().cover, waited.current)) setMayCome(true);
+        }
         stage.place?.(world, gl);
         stepWarm(useLoading.getState().shadersCompiled);
         stepChase(view, shown.delta);

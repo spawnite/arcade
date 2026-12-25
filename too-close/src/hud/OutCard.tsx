@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState, type CSSProperties } from "react"
 import { findRound, privateBoardSeconds, readMyStanding, readRound, StandingTrait, standings, winnerSeconds } from "../round/roundRecord";
 import { isInLobby } from "../round/entry";
 import { goNext, readWays } from "../round/ways";
+import { goingHome, keepHome } from "./arrival";
 import { finish } from "../views/camera/finish";
 import { Moment } from "../views/camera/moment";
 import { royale } from "../royale/numbers";
@@ -190,7 +191,9 @@ export function NextWays({ isTouch }: { isTouch: boolean }) {
     const isComing = seconds > 0 && (ways.isPrivate || ways.after === "none" || ways.after === "failed" || ways.after === "refused");
     const go = async (way: "again" | "lobby" | "stay") => {
         setAsks(way);
+        if (way === "lobby" && !ways.isPrivate) keepHome();
         const isTaken = await goNext(world, way).catch(() => false);
+        if (!isTaken) goingHome.isOn = false;
         setAsks(isTaken ? "" : "failed");
     };
     const press = () => void go(isOn || button === "Cancel" ? "stay" : "again");

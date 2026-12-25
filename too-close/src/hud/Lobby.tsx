@@ -354,8 +354,8 @@ function Private({ looks, on }: { looks: LobbyLooks; on: LobbyPresses }) {
     const { name, note } = modes[isRoyale ? 1 : 0];
     return (
         <>
-            {/* Over the mode, so that the mode's arrows stay under the finger as this row comes and goes. */}
-            {isRoyale ? null : <Setting spot="set-drivers" name="Computer drivers" value={hasDrivers ? "Fill empty trucks" : "None"} onStep={mayChoose ? () => on.fill(!hasDrivers) : undefined} />}
+            {/* In both modes, though the royale leaves no choice: the trucks stand on this block, and the camera moves with its height. */}
+            <Setting spot="set-drivers" name="Computer drivers" value={isRoyale ? "Always on" : hasDrivers ? "Fill empty trucks" : "None"} onStep={mayChoose && !isRoyale ? () => on.fill(!hasDrivers) : undefined} />
             <Setting spot="set-mode" name="Mode" value={name} note={note} onStep={mayChoose ? () => on.choose(!isRoyale) : undefined} />
             <p className={`lob-sum${back && loading !== "late" ? " is-back" : ""}`}>{readSum(looks)}</p>
             <div className="lob-pair">

@@ -2,7 +2,7 @@ import type { Hinge } from "./trucks/kind";
 import { Vector4 } from "three/webgpu";
 import { attribute, float, Fn, int, renderGroup, positionGeometry, normalGeometry, uniformArray, varying, varyingProperty, vec3, vec4, mix, select, sin, cos, smoothstep, normalize, vec2 } from "three/tsl";
 import { isPhone } from "../phone";
-import { instrument } from "./carShape";
+import { comesOut, instrument } from "./carShape";
 
 //  Every car's numbers for this picture in one list, which each part's
 //  shader reads by the car it belongs to.
@@ -261,9 +261,9 @@ function bendPlace(neck: any, foot: any, isSkin: boolean, out: { normal: any; be
     p = kept(select(isGear, posed.mul(small).add(vec3(0, lift, 0)).add(foot), p));
     n = kept(select(isRig(7), tipped(n), select(isRig(6), about(n, mast.y), n)));
     //  What a driver straps on stands alone: the folded instrument is out of sight until it opens.
-    //  Over a sold truck's own top it rises for the closest car alone, not half open for whoever is paid.
+    //  Over a sold truck's own top it shows once it is on its way up, for each of the three that are paid (carShape.ts).
     const isCase = rig.greaterThan(3.5).and(rig.lessThan(8.5)).or(isRig(16)) as any;
-    p = kept(select(broken.z.abs().greaterThan(1.5).and(isCase), mix(foot, p, select(broken.z.lessThan(0), smoothstep(0.68, 0.86, mast.x), smoothstep(0, 0.12, mast.x))), p));
+    p = kept(select(broken.z.abs().greaterThan(1.5).and(isCase), mix(foot, p, select(broken.z.lessThan(0), smoothstep(...comesOut, mast.x), smoothstep(0, 0.12, mast.x))), p));
     //  A bumper torn off one bracket swings down about the other.
     const hang = select(isRig(1), loose.x, select(isRig(2), loose.y, float(0))) as any;
     const hinge = vec3(select(hang.greaterThan(0), float(-0.55), float(0.55)), 0.6, 0) as any;

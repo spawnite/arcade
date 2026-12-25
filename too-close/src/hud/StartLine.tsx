@@ -2,6 +2,7 @@ import {
     Button,
     Icon,
     leaveToHome,
+    LeaveToHomeResult,
     openInvites,
     readControlled,
     readLocalPlayer,
@@ -13,6 +14,7 @@ import {
     useWorldRead,
     type World,
 } from "@spawnite/engine";
+import { leaving } from "./arrival";
 import { findController, readGameSeconds, type Entity } from "@spawnite/engine/core";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { driving } from "../car/inputs";
@@ -211,7 +213,10 @@ export function StartLine({ isTouch }: { isTouch: boolean }) {
                         void sendCommand(world, quickMatch.commands.cancel, {});
                     },
                     fill: (isOn) => void sendCommand(world, rounds.commands.drivers, { isOn }),
-                    leave: () => void leaveToHome(),
+                    leave: async () => {
+                        leaving.isOn = true;
+                        leaving.isOn = (await leaveToHome()) === LeaveToHomeResult.Leaving;
+                    },
                     settings: () => useMenu.getState().openSettings(),
                     invite: !noInvite ? () => void openInvites() : undefined,
                 }}

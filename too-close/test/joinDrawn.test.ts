@@ -5,7 +5,7 @@ import { readJoin, readStorms } from "../src/storm/path";
 import { drawing } from "../src/views/level";
 import { shown } from "../src/views/scene";
 import { across } from "../src/views/storm/across";
-import { isOneAt, readAlike, readFoot, readGone, readJoint, readSwell, pairs, stepJoin, taken, type Joint } from "../src/views/storm/join";
+import { isGoneAt, isOneAt, readAlike, readFoot, readGone, readJoint, readRun, readSwell, pairs, stepJoin, taken, type Joint } from "../src/views/storm/join";
 
 const every = 1 / 60;
 const from = -3;
@@ -53,6 +53,21 @@ describe("two storms that become one, for the eye", () => {
 });
 
 describe("the one that joined, once both stand on one middle", () => {
+    it("leaves the time since in the ring of the one that stays, which its light goes by", () => {
+        const runs = times.map((since) => {
+            const [joins, other] = [make(), make()];
+            readJoint(since, 0, 0, joins, other);
+            return { since, run: other.late[0], own: joins.late[0] };
+        });
+        for (const { since, run, own } of runs) {
+            expect(own).toBe(0);
+            if (since >= isOneAt) expect(run, `at ${since.toFixed(2)}`).toBeGreaterThanOrEqual(readRun(isOneAt));
+            else expect(run, `at ${since.toFixed(2)}`).toBeLessThan(readRun(isOneAt));
+        }
+        expect(readRun(isGoneAt)).toBeGreaterThan(readRun(isOneAt) + 0.3);
+        //  One that is not joined yet has none.
+        expect(readRun(-5)).toBe(0);
+    });
     const at = (since: number, isBare: boolean) => {
         const { seed, storms } = pickLand(() => 2);
         const plan = { seed, storms };

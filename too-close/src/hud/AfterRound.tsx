@@ -1,8 +1,9 @@
-import { Button, readControlled, readGameSeconds, readLocalPlayer, sendCommand, useWorld, useWorldRead, type World } from "@spawnite/engine";
+import { Button, CommandStatus, readControlled, readGameSeconds, readLocalPlayer, sendCommand, useWorld, useWorldRead, type World } from "@spawnite/engine";
 import { quickMatch } from "../round/quick";
 import { rounds } from "../round/rounds";
 import { After, findRound, isRoyale, overSeconds, RoundPhase, StandingTrait, readRound } from "../round/roundRecord";
 import { readWays } from "../round/ways";
+import { goingHome, keepHome } from "./arrival";
 import "./startLine.css";
 
 /** The ways out of the final board, or nothing while a round runs. A match of the royale has its own (OutCard.tsx). */
@@ -41,7 +42,15 @@ export function AfterRound({ isTouch }: { isTouch: boolean }) {
             ) : null}
             {says ? <p className="line-wait">{says}</p> : null}
             {isQuick && (isLooking || isChoosing) ? (
-                <Button className="line-button" onPress={() => void sendCommand(world, quickMatch.commands.goBack, {})}>
+                <Button
+                    className="line-button"
+                    onPress={() => {
+                        keepHome();
+                        void sendCommand(world, quickMatch.commands.goBack, {}).then(({ status }) => {
+                            if (status !== CommandStatus.Accepted) goingHome.isOn = false;
+                        });
+                    }}
+                >
                     Go to lobby{isLooking || isRefused ? "" : ` ${seconds}`}
                 </Button>
             ) : null}

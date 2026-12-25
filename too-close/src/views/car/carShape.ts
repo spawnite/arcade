@@ -13,6 +13,13 @@ export const wheelTrack = 0.875;
  *  (model/instrument.py): where the lids hinge, what turns about what, and
  *  how far each part climbs once it is open. */
 export const instrument = { half: 0.225, floor: 0.1, pivot: 0.13, cups: 0.27, lift: [0.42, 0.88, 1.12] as const };
+/** How far it opens on each of the three trucks that are paid, the closest first. */
+export const opens = [1, 0.62, 0.4] as const;
+/** How far it opens on a sold truck where another opens it to `open`: its second and third place stand higher there, so
+ *  that its own driver sees the lamp clear of the truck's top. */
+export const openOver = (open: number) => Math.min(open * 1.6, 0.4 + open * 0.6);
+/** On a sold truck the folded instrument is out of sight: how far open it begins to show, and is whole. */
+export const comesOut = [0.35, 0.6] as const;
 /** The foot on the wagon's rack, in the car's own space. */
 export const instrumentFoot = [0, 1.803, 1.32] as const;
 

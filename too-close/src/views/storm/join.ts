@@ -26,7 +26,7 @@ const smooth = (from: number, to: number, value: number) => {
 /** Seconds from the join: when they begin to lean, when both stand on one middle, and when nothing is left of the one that went. */
 const leansFrom = -2.8;
 export const isOneAt = 1.5;
-const isGoneAt = 2.8;
+export const isGoneAt = 2.8;
 /** And when they meet: their trunks fill one place and still go at each other fast. All that the blow throws goes out from here,
  *  and the join's sound, which starts with the join, is at its loudest (0.69 s into confluence.ogg). */
 export const meetsAt = 0.7;
@@ -66,6 +66,9 @@ export const readSwell = (since: number) => 0.72 * smooth(0.3, 2.1, since) + 0.2
 /** How far the one that joined has drawn back inside the other, 0 to 1. */
 export const readGone = (since: number) => smooth(isOneAt, isGoneAt, since);
 
+/** How far the ring of dust has run out, 0 to 1: thrown by the blow, fast at first, and it dies away. */
+export const readRun = (since: number) => 1 - (1 - Math.min(1, Math.max(0, (since - meetsAt) / 2.6))) ** 2;
+
 /** Writes what a join does to the two of them: `far` and `angle` are from the other's foot to its own. */
 export function readJoint(since: number, far: number, angle: number, joins: Joint, other: Joint) {
     const near = Math.max(0, 1 - far / bendsWithin);
@@ -80,8 +83,7 @@ export function readJoint(since: number, far: number, angle: number, joins: Join
         joint.late[2] = ropes;
         joint.late[3] = smooth(-1, 0.6, since) * (1 - smooth(2, 4.5, since));
     }
-    //  Thrown by the blow: fast at first, and it dies away.
-    other.late[0] = 1 - (1 - Math.min(1, Math.max(0, (since - meetsAt) / 2.6))) ** 2;
+    other.late[0] = readRun(since);
     [joins.wrap[2], joins.wrap[3]] = [readAlike(since), readGone(since)];
 }
 

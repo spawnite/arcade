@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { shown } from "../src/views/scene";
 import { readStormBy } from "../src/views/storm/near";
-import { areMany, storms, type DrawnStorm } from "../src/views/storm/storms";
+import { areMany, isBuildingMany, mayBuildMany, storms, type DrawnStorm } from "../src/views/storm/storms";
 
 const kept = shown.storms;
 afterEach(() => {
@@ -45,7 +45,26 @@ it.each([
     vi.unstubAllEnvs();
 });
 
-it("makes the costly parts of more storms only once the lobby is set to the battle royale, and keeps them", async () => {
+it("builds what draws more storms behind the loading screen or the dust, and never waits longer than a second", () => {
+    expect(mayBuildMany(false, 0, 0)).toBe(true);
+    expect(mayBuildMany(true, 0, 0.2)).toBe(false);
+    expect(mayBuildMany(true, 0.9, 0.2)).toBe(false);
+    expect(mayBuildMany(true, 1, 0.2)).toBe(true);
+    expect(mayBuildMany(true, 0, 1)).toBe(true);
+});
+
+it("keeps the dust closed only while they are on their way", () => {
+    expect(isBuildingMany()).toBe(false);
+    Object.assign(storms, { mayCome: true });
+    expect(isBuildingMany()).toBe(true);
+    storms.areReady = true;
+    expect(isBuildingMany()).toBe(false);
+    Object.assign(storms, { areReady: false, hasFailed: true });
+    expect(isBuildingMany()).toBe(false);
+    Object.assign(storms, { mayCome: false, hasFailed: false });
+});
+
+it("makes the costly parts of more storms once a match starts or in a public match's room, not in a lobby, and keeps them", async () => {
     vi.resetModules();
     const page = await import("../src/views/storm/storms");
     const { stepOthers } = await import("../src/views/storm/others");
@@ -53,7 +72,15 @@ it("makes the costly parts of more storms only once the lobby is set to the batt
     seen.news.storms = [{ x: 0, z: 0, share: 1 } as (typeof seen.news.storms)[number]];
     stepOthers();
     expect(page.storms.mayCome).toBe(false);
-    seen.isMatch = true;
+    //  The lobby is set to the battle royale, and nobody has pressed Play.
+    Object.assign(seen, { isMatch: true, isLined: true });
+    stepOthers();
+    expect(page.storms.mayCome).toBe(false);
+    seen.isPublic = true;
+    stepOthers();
+    expect(page.storms.mayCome).toBe(true);
+    page.storms.mayCome = false;
+    Object.assign(seen, { isPublic: false, isLined: false });
     stepOthers();
     expect(page.storms.mayCome).toBe(true);
     seen.isMatch = false;

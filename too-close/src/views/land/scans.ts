@@ -1,6 +1,8 @@
 import { runAfterLoadingScreen } from "@spawnite/engine";
 import { forFilm } from "../film";
+import { startJob } from "../load/jobs";
 import { isPhone } from "../phone";
+import { readScan } from "./scanRead";
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, UnsignedByteType } from "three";
 import { float, int, texture, vec3 } from "three/tsl";
 
@@ -38,24 +40,23 @@ function load(file: string, size: number, layers: number, canWait = false) {
     made.generateMipmaps = true;
     made.anisotropy = forFilm(16, 8);
     made.needsUpdate = true;
-    const read = () =>
-        void fetch(`${import.meta.env.BASE_URL}assets/${file}`)
-            .then((answer) => answer.blob())
-            .then((blob) => createImageBitmap(blob, { colorSpaceConversion: "none" }))
-            .then((image) => {
-                const canvas = document.createElement("canvas");
-                canvas.width = size;
-                canvas.height = size * layers;
-                const pen = canvas.getContext("2d", { willReadFrequently: true });
-                if (!pen) return;
-                pen.drawImage(image, 0, 0);
-                data.set(pen.getImageData(0, 0, size, size * layers).data);
-                made.needsUpdate = true;
-            })
-            .catch((reason: unknown) => console.error(`${file} did not load`, reason));
+    const read = async () => {
+        try {
+            const answer = await fetch(`${import.meta.env.BASE_URL}assets/${file}`);
+            if (!answer.ok) throw new Error(`${file} answered ${answer.status}`);
+            const [packed, height] = [await answer.arrayBuffer(), size * layers];
+            //  One that waits comes beside the pictures, so another thread reads it. The first ones hold nothing but the load.
+            const points = canWait ? await startJob("scan", packed, size, height) : await readScan(packed, size, height);
+            if (!points) return;
+            data.set(points);
+            made.needsUpdate = true;
+        } catch (reason) {
+            console.error(`${file} did not load`, reason);
+        }
+    };
     if (typeof createImageBitmap === "function" && typeof document !== "undefined") {
-        if (canWait) runAfterLoadingScreen(read);
-        else read();
+        if (canWait) runAfterLoadingScreen(() => void read());
+        else void read();
     }
     return made;
 }

@@ -48,7 +48,7 @@ import { takenFor } from "../camera/moment";
 import { winnerStage } from "../camera/winner";
 import { shown, type ShownCar } from "../scene";
 import { stormUniforms } from "../storm/atmosphere";
-import { axleFront, axleRear, instrumentFoot, tireRadius, tireShaped, wheelTrack } from "./carShape";
+import { axleFront, axleRear, instrumentFoot, openOver, tireRadius, tireShaped, wheelTrack } from "./carShape";
 import { carRow, cornerGoes, lampGoes, most, nameCells, nameless, numbered, packMarks, readSeen, Row, sideGoes } from "./carData";
 import { makeBatch, type Batch } from "./carBatch";
 import { askEarly, loadGrime, loadModel, loadPlain, loadSheet } from "./carModel";
@@ -59,7 +59,7 @@ import { is as part } from "./bareJoin";
 import { startJob } from "../load/jobs";
 import { makeLampGlow } from "./lampGlow";
 import { stepMirror } from "./mirror";
-import { fitName } from "./fitName";
+import { sizeName } from "./fitName";
 import { makeCasts } from "./casts";
 import { leaves, mayRest, springs } from "./farCars";
 import { makeFooting } from "./footing";
@@ -188,12 +188,14 @@ function makeWords(isBare: boolean) {
             pen.fillRect(x + 14, y + 14, 484, 100);
         }
         pen.fillStyle = isPlate ? "#ff0" : "#f00";
-        pen.font = `800 ${isPlate ? 74 : 104}px Archivo, 'Arial Narrow', Arial, sans-serif`;
+        const takeSize = (size: number) => void (pen.font = `800 ${size}px Archivo, 'Arial Narrow', Arial, sans-serif`);
+        takeSize(100);
         pen.textAlign = "center";
         pen.textBaseline = "middle";
-        //  Squeezed to the window by a third at most: past that a name is cut and not a row of slivers.
-        const fitted = isPlate ? words : fitName(words, (some) => pen.measureText(some).width, 452 * 1.5);
-        pen.fillText(fitted, x + 256, y + 70, 452);
+        //  Squeezed to the window by a third at most: past that a name is written smaller, and not as a row of slivers.
+        const fitted = isPlate ? { words, size: 74 } : sizeName(words, (some) => pen.measureText(some).width / 100, { room: 452 * 1.5, most: 104, least: 52 });
+        takeSize(fitted.size);
+        pen.fillText(fitted.words, x + 256, y + 70, 452);
     };
     signs.forEach((words, index) => write(index, words, true));
     return {
@@ -659,10 +661,11 @@ function stepWear(car: ShownCar, wear: Wear, seconds: number) {
         }
     }
     const turned = stepDriver(car, wear, pace, seconds);
-    //  The instrument springs up on the closest car, a little past straight,
-    //  and folds away again behind a car that lost the lead.
+    //  The instrument springs up on a car that is paid, on the closest the highest,
+    //  and folds away again on one that is paid no more.
     wear.burned = car.isOut ? Math.min(1, wear.burned + seconds / burnsFor) : 0;
-    wear.openRate += (((car.isOut ? 0 : car.reading) - wear.open) * 42 - wear.openRate * 9.5) * seconds;
+    const open = car.isOut ? 0 : readSold(car) ? openOver(car.reading) : car.reading;
+    wear.openRate += ((open - wear.open) * 42 - wear.openRate * 9.5) * seconds;
     wear.open = Math.max(0, Math.min(1.06, wear.open + wear.openRate * seconds));
     const near = Math.max(0, Math.min(1, 1 - (car.distance - 15) / 130));
     wear.cups = (wear.cups + (2 + pace * 0.12 + near * near * 26) * Math.min(1, wear.open) * seconds) % (Math.PI * 2);

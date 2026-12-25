@@ -22,7 +22,7 @@ export interface Now {
     isOver: boolean;
     isMatch: boolean;
     isOut: boolean;
-    /** The trucks stand where the round begins. */
+    /** The trucks stand where the round begins, and what draws its storms is built. */
     hasPack: boolean;
     /** The seats I may watch, the best first. */
     watchable: readonly number[];
@@ -36,7 +36,7 @@ export interface Now {
 export const closesFor = 0.13;
 const opensFor = 0.24;
 const staysFor = 0.05;
-/** The longest it stays while the trucks are not there yet. */
+/** The longest it stays while they are not there yet. */
 const waitsFor = 0.6;
 /** Seconds at one I watch that goes out. */
 const seenOutFor = 1.8;

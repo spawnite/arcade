@@ -12,6 +12,7 @@ import { CarTrait, drawnCars } from "../car/car";
 import { readStormClock } from "../car/cars";
 import { type Body, halfWide, makeBody, out, partBodies, readDepth } from "../car/bodies";
 import { stepBrakes, type Brakes } from "./car/brakes";
+import { opens } from "./car/carShape";
 import { car as carRules, CarMode, liftRadius, placeLifted, slam } from "../car/drive";
 import { score } from "../round/leader";
 import { findRound, isFilling, isRoyale, Line, readPace, readPaid, RoundPhase, StandingTrait, readRound, readStormEnd, stormSeconds } from "../round/roundRecord";
@@ -115,8 +116,8 @@ export interface ShownCar {
     /** Points won since it last began to be paid. */
     run: number;
     throws: number;
-    /** 0 to 1: how far its roof instrument has opened. It opens on the closest
-     *  car alone, the one that gets the reading. */
+    /** 0 to 1: how far its roof instrument has opened: whole on the closest car,
+     *  the one that gets the reading, and part of the way on the two behind it. */
     reading: number;
     /** Metres to the funnel's middle now. */
     distance: number;
@@ -179,6 +180,8 @@ export const shown = {
     gone: undefined as ReturnType<typeof readGone>,
     /** Whether the room plays the battle royale, from its lobby on. */
     isMatch: false,
+    /** Whether the room is a public match's own, which nobody leaves for another before it is played. */
+    isPublic: false,
     /** How often in this match the trucks have been given back what they lost. */
     whole: 0,
     storms: [] as StormMoment[],
@@ -205,7 +208,7 @@ export const shown = {
 /** How far a car's roof instrument stands open: whole on the closest, part of
  *  the way on the two paid behind it, so a place is seen on the car itself. */
 const readOpen = (car: ShownCar, isStorm: boolean) =>
-    !isStorm || car.mode === CarMode.Lifted || car.isTumbling ? 0 : shown.closests.includes(car) ? 1 : car.share >= 0.5 ? 0.62 : car.share > 0 ? 0.4 : 0;
+    !isStorm || car.mode === CarMode.Lifted || car.isTumbling ? 0 : shown.closests.includes(car) ? opens[0] : car.share >= 0.5 ? opens[1] : car.share > 0 ? opens[2] : 0;
 
 /** Who the room says is closest, and the points that run for those it pays. */
 export function stepPoints(seconds: number) {
@@ -380,6 +383,7 @@ export function stepShown(world: World, delta: number) {
     linedFor = shown.isLined ? linedFor + seconds : 0;
     const clock = Math.max(0, shown.stormClock);
     shown.isMatch = isRoyale(round);
+    shown.isPublic = !!round?.isQuick;
     shown.whole = shown.isMatch ? readWhole(shown.stormClock) : 0;
     if (round) {
         shown.plan = round;

@@ -169,14 +169,19 @@ it("gives the host two games, a search and a private match, and shows a friend t
     expect(ada.container.textContent).toContain("32 trucks. Stay near your tornado.");
     for (const { container } of both) expect(container.textContent).not.toMatch(/computer|storm/i);
 
-    //  The private match's screen opens for both, and every row stays.
+    //  The private match's screen opens for both. It has the same rows in either mode: the picture stands on the block, and
+    //  would go up and down with one that comes and goes.
+    const readRows = ({ container }: typeof ada) => [...container.querySelectorAll(".lob-block [data-spot]")].map((row) => row.getAttribute("data-spot"));
     await press(ada, room, /Private match or/);
+    const rows = both.map(readRows);
+    expect(rows[0]).toEqual(["set-drivers", "set-mode", "invite", "go"]);
     for (const { container } of both) {
         expect(container.textContent).toContain("2 of 12 players, 30 computer drivers");
-        expect(container.textContent).not.toContain("Computer drivers");
+        expect(container.querySelector('[data-spot="set-drivers"]')!.textContent).toBe("Computer driversAlways on");
     }
-    expect([has(ada, /Start private match/), has(bea, /Start private match/), has(bea, /Mode/)]).toEqual([true, false, false]);
+    expect([has(ada, /Start private match/), has(ada, /Computer drivers/), has(bea, /Start private match/), has(bea, /Mode/)]).toEqual([true, false, false, false]);
     await press(ada, room, /Mode: next/);
+    expect(both.map(readRows)).toEqual(rows);
     for (const { container } of both) expect(container.textContent).toContain("2 of 12 players, 6 computer drivers");
     await press(ada, room, /Computer drivers: next/);
     for (const { container } of both) expect(container.textContent).toContain("2 of 12 players, no computer drivers");

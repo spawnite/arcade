@@ -44,6 +44,30 @@ html {
     opacity: 0 !important;
 }
 
+/*  The engine fades from the words of the page's first picture to the screen's own. On a page that was moved they are the
+    same, and what it takes for the first ones is the game's name. */
+[data-loading-notice-on-cover] :is([data-loading-name], [data-loading-tagline]) span {
+    opacity: 1 !important;
+}
+[data-loading-notice-on-cover] :is([data-loading-name], [data-loading-tagline]) span[aria-hidden] {
+    display: none;
+}
+
+/*  On a page that was moved the screen is the game's own (app/MatchLoading.tsx), under which the engine sets its notice in
+    the middle. It stays where the page's first picture has it: at the right, in the row of the tile. */
+[data-loading-notice-on-cover] + p {
+    --loading-tile: clamp(2.75rem, 4.5vw, 3.75rem);
+    bottom: calc(max(1.75rem, var(--game-inset-bottom, env(safe-area-inset-bottom, 0px))) + var(--loading-tile) / 2 - 0.5rem) !important;
+    padding-right: max(1.5rem, 6vw, var(--game-inset-right, env(safe-area-inset-right, 0px)));
+    text-align: right !important;
+}
+[data-loading-notice-on-cover] [data-loading-words] {
+    align-self: center !important;
+}
+[data-loading-notice-on-cover] [data-loading-bar] {
+    top: calc(50% + 0.875rem) !important;
+}
+
 /*  The engine blurs the picture behind its menu, its shop and its small panes.
     Over a canvas that costs most of the frames: 7 pictures a second with the
     shop open, 60 without. A denser dark keeps the words as easy to read.

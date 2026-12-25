@@ -26,6 +26,7 @@ import {
     fract,
     If,
     length,
+    log,
     Loop,
     max,
     min,
@@ -54,7 +55,7 @@ import { filmStorm, forFilm, isFilm } from "../film";
 import { readHeightNode } from "../land/heightNodes";
 import { around, fire } from "./fire";
 import { isGlowing, lightDust, readGlow, thinDust } from "./glow";
-import { joints, pairs } from "./join";
+import { isGoneAt, isOneAt, joints, pairs, readRun } from "./join";
 import { readRedNoise, readStormNoise } from "./noise";
 import { areMany, detailOf, mostStorms, storms } from "./storms";
 
@@ -336,6 +337,19 @@ const readFromRing = (out: any, r: any, h: any) => {
     return from.mul(from).add(max(h, 0).div(out.mul(5).add(4.5))) as any;
 };
 const ringEnds = 7;
+/** Metres past its wall that a storm is seen at height h: its shreds, its dust, which goes farther seen from far off, and the
+ *  ring of a joining, by how much of that is left. No more than that, or it takes the screen from a storm that stands beside it. */
+const readClaim = (spot: Spot, h: any, radius: any) => {
+    const far = smoothstep(45, 130, length(spot.foot.xy.sub(vec2(u.eye.x, u.eye.z)))) as any;
+    const plain = smoothstep(46, 22, h).mul(far).mul(24).add(30) as any;
+    if (!spot.late) return plain;
+    const run = spot.late.x as any;
+    const thick = smoothstep(0, 0.12, run).mul(pow(run.oneMinus(), 1.4)) as any;
+    //  Under a density of about a hundredth nothing of it shows.
+    const left = log(max(thick.mul(240), 1)).sub(max(h, 0).div(run.mul(5).add(4.5))).max(0) as any;
+    const ring = run.mul(26).add(18).add(run.mul(6).add(7).mul(left.sqrt())).sub(radius) as any;
+    return max(plain, ring.mul(smoothstep(0, 1, left)));
+};
 
 /** Density of the funnel at p: x its cloud, y its dust, z how deep inside
  *  the wall it is. Bare, half of its eight looks at the noise stand for two. Asked for its `depth` alone, or for the `shade` it throws (x and y), it reads only what that takes. Of a `pair`
@@ -557,8 +571,10 @@ export const pickStorm = (rd: any) => {
             const off = spot.foot.xy.add(spot.lean.mul(0.25)).sub(vec2(u.eye.x, u.eye.z)) as any;
             const at = max(dot(off, flat).div(flatSquared), 0).toVar() as any;
             const h = clamp(u.eye.y.add(rd.y.mul(at)), 0, cloudBase + 60) as any;
-            //  One that has only begun to come is no storm to lay the veil on.
-            const over = select(at.greaterThan(1), length(makeAxis(spot)(h).sub(vec2(u.eye.x, u.eye.z)).sub(flat.mul(at))).sub(makeRadius(spot)(h)).sub(30), float(1e5)).add(smoothstep(0.3, 0.1, spot.foot.z).mul(1e5)) as any;
+            const radius = makeRadius(spot)(h).toVar() as any;
+            //  One that has only begun to come is no storm to lay the veil on. All of its dust is its own, or
+            //  what lies past the line to the next storm would be laid at that one's depth, behind the land.
+            const over = select(at.greaterThan(1), length(makeAxis(spot)(h).sub(vec2(u.eye.x, u.eye.z)).sub(flat.mul(at))).sub(radius).sub(readClaim(spot, h, radius)), float(1e5)).add(smoothstep(0.3, 0.1, spot.foot.z).mul(1e5)) as any;
             If(over.lessThan(least), () => {
                 least.assign(over);
                 which.assign(picked);
@@ -786,6 +802,8 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
             const p = ro.add(rd.mul(at)).toVar();
             const d = (twin ? vec4(0, 0, 0, 0.5) : readFunnel(p)).toVar() as any;
             const o = vec4(0, 0, 0, 0.5).toVar() as any;
+            /** Metres that a place is deeper in one of two than in the other. */
+            const apart = (readEither ? float(0).toVar() : undefined) as any;
             //  Of two, one is looked at only where some of it can be: the noise is what a step costs.
             const isNear = (its: Spot, axis: any, said: any) => {
                 const wide = makeRadius(its)(p.y).toVar() as any;
@@ -820,6 +838,7 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
                     for (const name of ["foot", "own", "lean", "growth", "bend", "wrap", "late", "dust"] as const) (by as any)[name].assign(now[name]);
                 });
                 share.assign(goes);
+                apart.assign(abs(theirs.y.sub(ours.y)));
                 const away = min(ours.y, theirs.y).toVar() as any;
                 d.z.assign(away.negate());
                 const ends = pow(clamp(p.y.div(cloudBase), 0, 1), 1.7).mul(46).add(12) as any;
@@ -844,6 +863,15 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
                 const both = min(d.xy, o.xy).mul(twin.spot.wrap!.z.oneMinus()) as any;
                 d.assign(vec4(max(d.xy, o.xy).add(both), max(d.z, o.z), streaks));
             });
+            //  Of two that stand in one place the lighter streak shows. Bare, one is looked at for both: out in the dust and the shreds
+            //  its streak gets the light that the lighter of two has, until nothing would be left of the one that went.
+            if (isBare && spot.late) {
+                const run = spot.late.x as any;
+                const isPast = select(run.greaterThan(readRun(isOneAt) - 0.01), float(1), float(0)) as any;
+                const near = apart && smoothstep(mix(float(14), float(60), clamp(p.y.div(cloudBase), 0, 1)), 0, apart);
+                const stand = twin ? select(isTwo.greaterThan(0.5), max(near as any, twin.spot.wrap!.z), isPast) : isPast;
+                d.w.assign(mix(d.w, d.w.sqrt(), (stand as any).mul(smoothstep(readRun(isGoneAt), readRun(isOneAt), run)).mul(smoothstep(1, -5, d.z))));
+            }
             const density = d.x.mul(1.1).add(spot.burns ? d.y.mul(0.17).mul(thinDust(spot.burns, miss, readRadius(p.y))) : d.y.mul(0.17)).toVar();
             //  With few steps each must be longer, or a ray ends before the wall is shut.
             const [few, many] = [max(float(1.2), at.mul(0.022)), max(float(0.5), at.mul(0.011))];

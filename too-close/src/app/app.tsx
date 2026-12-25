@@ -2,6 +2,7 @@ import { DeviceClass, Game, QualityLevel, Scene } from "@spawnite/engine";
 import { game } from "../game";
 import { products } from "../products";
 import { Play } from "../scenes/Play";
+import { dress } from "./MatchLoading";
 import { isFilm } from "../views/film";
 import { keepBeat } from "../views/beat";
 import { leastSharp, pickStart, readDots, readHeld, readRatio, readShort, rungs } from "../views/level";
@@ -54,6 +55,7 @@ export const app = (
         }}
         //  A phone's first load, measured slowed four times; the engine counts a phone's half as long again.
         loadingTimes={isTouch ? { assetsSeconds: 3, shadersSeconds: 4 } : undefined}
+        {...dress}
         devtools={wantsTools ? () => import("./devtools") : undefined}
     >
         <Scene name="play" component={Play} />

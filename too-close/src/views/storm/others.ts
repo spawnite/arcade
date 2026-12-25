@@ -39,7 +39,8 @@ function stepDust(dust: DrawnStorm["dust"], storm: number, isMany: boolean) {
 /** The storms this picture draws beside the round's first: each that is told of, until nothing is left of it. */
 export function stepOthers() {
     const { others } = storms;
-    if (canBeMany && (shown.isMatch || shown.news.storms.length > 1)) storms.mayCome = true;
+    //  A lobby makes none of it: a public match is played on another page.
+    if (canBeMany && ((shown.isMatch && (shown.isPublic || !shown.isLined)) || shown.news.storms.length > 1)) storms.mayCome = true;
     others.length = 0;
     const isMany = shown.news.storms.filter(({ share }) => share === 1).length > 1;
     places.clear();

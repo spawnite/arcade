@@ -1,13 +1,15 @@
 //  @vitest-environment node
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { CarMode } from "../src/car/drive";
 import { readModel, readPlain, type PackedModel } from "../src/views/car/carFile";
 import { makeReady, makeWear, mended } from "../src/views/car/carsView";
 import { mouthOf, readShell, soldTrucks, type TruckName } from "../src/views/car/trucks";
+import { comesOut, opens, openOver, readLightPoint } from "../src/views/car/carShape";
 import type { Swing } from "../src/views/car/trucks/kind";
-import { shown, type ShownCar } from "../src/views/scene";
+import { shown, stepPoints, type ShownCar } from "../src/views/scene";
+import { RoundPhase } from "../src/round/roundRecord";
 
 const names = Object.keys(soldTrucks) as TruckName[];
 const car = (much: Partial<ShownCar>) => ({ name: "Sam", isMine: false, mode: CarMode.Ground, paint: 1, body: 0, ...much }) as ShownCar;
@@ -100,6 +102,28 @@ it.each([...Object.keys(free), ...names] as (keyof typeof free | TruckName)[])("
         expect(marked).toBeGreaterThan(400);
         for (let corner = 0; corner < make.length / 4; corner++) if (make[corner * 4 + 2] === 16) expect(Math.max(Math.abs(position[corner * 3]! - mast![0]), Math.abs(position[corner * 3 + 2]! - mast![2]))).toBeLessThan(0.24);
     }
+});
+it("opens the instrument the further the closer a truck is of the three that are paid", () => {
+    const paid = [[1, 1], [2, 0.5], [3, 0.25], [4, 0]].map(([seat, share]) => car({ seat, share, reading: 0, points: 0, told: 0, distance: 30 } as Partial<ShownCar>));
+    const { cars, leaders, on, phase } = shown;
+    onTestFinished(() => void Object.assign(shown, { cars, leaders, on, phase }));
+    Object.assign(shown, { cars: paid, leaders: [1], on: 0, phase: RoundPhase.Storm });
+    for (let picture = 0; picture < 300; picture++) stepPoints(1 / 60);
+    for (const [place, { reading }] of paid.entries()) expect(reading).toBeCloseTo(opens[place] ?? 0, 3);
+});
+it.each(names)("%s shows its driver the lamp in each paid place, clear of its top and each at a height of its own", async (name) => {
+    const { model, top } = soldTrucks[name];
+    const { mast } = await readModel(read(model) as never);
+    const seen = top && (await readModel(read(top.mine ?? top.whole) as never));
+    const roof = seen ? top.at[1] + reach(seen).high[1]! * (top.own ?? 1) : 0;
+    const [first, second, third] = opens.map((open) => {
+        expect(openOver(open)).toBeGreaterThanOrEqual(comesOut[1]);
+        return readLightPoint(openOver(open), 0, 0, mast).y;
+    });
+    expect(third).toBeGreaterThan(roof + 0.15);
+    expect(second! - third!).toBeGreaterThan(0.15);
+    expect(first! - second!).toBeGreaterThan(0.15);
+    expect(openOver(0)).toBe(0);
 });
 it("turns the farm pickup's cow no further than her neck bears, and never with a jump", () => {
     let was: Swing = [0, 0, 0, 59];

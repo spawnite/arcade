@@ -31,11 +31,12 @@ export interface DrawnStorm {
 }
 
 export const storms: {
-    /** Whether more than one may come in this room: from its lobby on once that is set to the battle royale, and it never
-     *  goes back. The costly parts, the sky's program, the veil's and the sounds, are made only from then on. */
+    /** Whether more than one may come on this page: from the load on in a public match's room, and from the start of a
+     *  match in a lobby's. It never goes back. The costly parts, the sky's program, the veil's and the sounds, are made
+     *  only from then on. */
     mayCome: boolean;
     /** Whether the programs that draw more than one are built. Until then the others are not drawn: a round with one
-     *  storm keeps its own, plainer ones, and the first load builds no other (StormViews.tsx). */
+     *  storm keeps its own, plainer ones, and a lobby builds no other (StormViews.tsx). */
     areReady: boolean;
     /** Whether that build failed: the page goes on and draws the round's first storm alone. */
     hasFailed: boolean;
@@ -49,6 +50,13 @@ export const storms: {
 } = { mayCome: bringsSecond, areReady: false, hasFailed: false, others: [], dust: [0, 0, 0, 0], isBurning: false, growth: [] };
 /** Whether this picture is drawn by the programs for more than one storm. */
 export const areMany = () => storms.areReady && (storms.others.length > 0 || storms.isBurning || (storms.growth[0] ?? 0) > 0);
+
+/** Whether the programs that draw more than one are built in this picture. They hold the page for a few long pictures, so it
+ *  is behind the loading screen, or else behind the dust over the start of a match: at the latest after a second. */
+export const mayBuildMany = (hasPlayed: boolean, cover: number, waited: number) => !hasPlayed || cover >= 1 || waited >= 1;
+
+/** Whether they are on their way: the dust over a match's start stays for them, for as long as it stays for the trucks. */
+export const isBuildingMany = () => storms.mayCome && !storms.areReady && !storms.hasFailed;
 
 /** Metres from the eye: whole up to the first, lean from the second on. */
 export const wholeUntil = 230;

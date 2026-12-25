@@ -1,4 +1,4 @@
-import { runAfterLoadingScreen } from "@spawnite/engine";
+import { runAfterLoadingScreen, waitForSpareTime } from "@spawnite/engine";
 import { cosine, measureLength, sine } from "@spawnite/engine/core";
 import { sight } from "../sight";
 import { shown, type ShownCar } from "../scene";
@@ -6,13 +6,22 @@ import { storms } from "../storm/storms";
 
 const files = import.meta.glob<string>("../../assets/sounds/*.ogg", { eager: true, query: "?url", import: "default" });
 
+const kindOf = (name: string) => name.split("-")[0]!;
+
 /** What a round's first seconds play beside the loops, so it comes with the page. The rest,
  *  the blows and the breakage, comes once the lobby shows and leaves the load its line. */
 const isFirst = (kind: string) => ["hornstart", "hornhold", "hornend", "wind", "count", "clock", "go", "ignition", "launch", "last", "grip", "surge"].includes(kind);
 /** What a car sounds on its first drive and boost, so it comes first of the rest. */
 const isNext = (kind: string) => ["jet", "vent", "sputter", "overrun"].includes(kind);
+/** A blow may come while a match still fills: one take of each kind comes before the rest. */
+const isFirstBlow = (kind: string, name: string) => ["crumple", "chassis", "clatter", "fragments", "nose", "panel", "land"].includes(kind) && name.endsWith("-1");
 /** Of a second storm alone: a page that can meet none loads none of it. */
 const isOfSecond = (kind: string) => ["rift", "touchdown", "confluence", "satellite"].includes(kind);
+
+/** How many recordings are on their way at once after the loading screen: all at once held the page as it lifted. */
+const lanes = 3;
+/** One that has no answer by then gives its place to the next, milliseconds. */
+const longestWait = 20_000;
 
 export const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
@@ -113,6 +122,9 @@ export class Mix {
     private hasRest = false;
     private hasSecond = false;
     private stopWaiting?: () => void;
+    /** Recordings that come after the loading screen, the next one first, and how many are under way. */
+    private queue: string[] = [];
+    private underWay = 0;
     private readonly isFilm: boolean;
 
     constructor(destination: AudioNode, recording: boolean) {
@@ -197,7 +209,7 @@ export class Mix {
         if (existing) return existing;
         const url = files[`../../assets/sounds/${name}.ogg`];
         if (!url) throw new Error(`Missing chase recording ${name}.ogg`);
-        const loading = fetch(url, { priority }).then(async (response) => {
+        const loading = fetch(url, { priority, ...(priority === "low" ? { signal: AbortSignal.timeout(longestWait) } : {}) }).then(async (response) => {
             if (!response.ok) throw new Error(`Cannot load ${name}.ogg (${response.status})`);
             return this.context.decodeAudioData(await response.arrayBuffer());
         });
@@ -211,9 +223,10 @@ export class Mix {
         this.loadKinds((kind) => !isLive || isFirst(kind));
         if (isLive)
             this.stopWaiting = runAfterLoadingScreen(() => {
-                this.loadKinds(isNext);
-                this.loadKinds(() => true, "low");
                 this.hasRest = true;
+                this.loadLater(isNext);
+                this.loadLater(isFirstBlow);
+                this.loadLater(() => true);
             });
         else this.hasRest = true;
     }
@@ -222,29 +235,61 @@ export class Mix {
     loadSecond() {
         if (this.hasSecond || !this.hasRest || !storms.mayCome) return;
         this.hasSecond = true;
-        this.loadKinds(isOfSecond, "low");
+        this.loadLater(isOfSecond);
     }
 
-    private loadKinds(isWanted: (kind: string) => boolean, priority?: RequestPriority) {
-        for (const path of Object.keys(files)) {
-            const name = path.slice(path.lastIndexOf("/") + 1, -4);
-            const kind = name.split("-")[0];
-            if (this.loads.has(name) || !isWanted(kind) || (isOfSecond(kind) && !storms.mayCome)) continue;
-            void this.decode(name, priority).then((buffer) => {
-                if (this.disposed) return;
-                let bag = this.bags.get(kind);
-                if (!bag) {
-                    bag = { takes: [], left: 0 };
-                    this.bags.set(kind, bag);
-                }
-                bag.takes.push({ name, buffer });
-            });
+    /** The recordings that nobody has asked for yet. */
+    private findNew(isWanted: (kind: string, name: string) => boolean) {
+        return Object.keys(files)
+            .map((path) => path.slice(path.lastIndexOf("/") + 1, -4))
+            .filter((name) => !this.loads.has(name) && !this.queue.includes(name) && isWanted(kindOf(name), name) && (storms.mayCome || !isOfSecond(kindOf(name))));
+    }
+
+    private loadKinds(isWanted: (kind: string) => boolean) {
+        for (const name of this.findNew(isWanted)) void this.bring(name);
+    }
+
+    private async bring(name: string, priority?: RequestPriority) {
+        const buffer = await this.decode(name, priority);
+        if (this.disposed) return;
+        const kind = kindOf(name);
+        let bag = this.bags.get(kind);
+        if (!bag) {
+            bag = { takes: [], left: 0 };
+            this.bags.set(kind, bag);
         }
+        bag.takes.push({ name, buffer });
+    }
+
+    /** Brings them a few at a time beside the pictures. */
+    private loadLater(isWanted: (kind: string, name: string) => boolean) {
+        this.queue.push(...this.findNew(isWanted));
+        while (this.underWay < lanes && this.queue.length > 0) this.bringNext();
+    }
+
+    private bringNext() {
+        const name = this.disposed ? undefined : this.queue.shift();
+        if (!name) return;
+        this.underWay++;
+        const goOn = () =>
+            void waitForSpareTime(() => {
+                this.underWay--;
+                this.bringNext();
+            });
+        this.bring(name, "low").then(goOn, (why: unknown) => {
+            console.error(why);
+            goOn();
+        });
     }
 
     private draw(kind: string) {
         const bag = this.bags.get(kind);
-        if (!bag) return;
+        if (!bag) {
+            //  It is wanted now, so it comes next.
+            const isIt = (name: string) => kindOf(name) === kind;
+            if (this.queue.some(isIt)) this.queue = [...this.queue.filter(isIt), ...this.queue.filter((name) => !isIt(name))];
+            return;
+        }
         const { takes } = bag;
         // Each draw moves the chosen take to the end of the remaining pool.
         // At a refill, the previous take is at zero, so skip that slot once.

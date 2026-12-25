@@ -18,6 +18,7 @@ import { AskSecond } from "./AskSecond";
 import { holdAnimations } from "./gameClock";
 import { stepFirstNames } from "./firstNames";
 import { makeMatchReader } from "./match";
+import { KeepArrival } from "./KeepArrival";
 import { KeepAwake } from "./KeepAwake";
 import { KeepTruck } from "./KeepTruck";
 import { Dust } from "./Dust";
@@ -117,6 +118,7 @@ export function ChaseHud() {
     return (
         <Hud>
             <KeepTruck />
+            <KeepArrival />
             <SayGoodbye />
             <SayPhone />
             <SayOpening />
