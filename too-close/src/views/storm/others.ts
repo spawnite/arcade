@@ -1,6 +1,6 @@
 import { RoundPhase } from "../../round/roundRecord";
 import { shown } from "../scene";
-import { stepJoin } from "./join";
+import { stepJoin, taken } from "./join";
 import { readStormColor } from "./ring";
 import { scanUniforms } from "./scan";
 import { canBeMany, storms, type DrawnStorm } from "./storms";
@@ -49,7 +49,7 @@ export function stepOthers() {
         //  One that joins another goes on for the eye after the rule has done with it.
         const place = places.get(own);
         const [x, z, share] = place ? [place.x, place.z, 1] : [news.x, news.z, news.share];
-        if (own === 0 || share === 0) continue;
+        if (own === 0 || share === 0 || taken.has(own)) continue;
         let { leanX, leanZ } = shown.storms[own]!;
         if (place) {
             const its = shown.storms[place.into]!;

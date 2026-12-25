@@ -11,6 +11,8 @@ import { Numbers } from "./numbers";
 
 vi.mock("three/tsl", async () => (await import("./numbers")).tsl);
 vi.mock("../src/views/storm/noise", () => ({ readStormNoise: () => undefined }));
+//  It would bring the whole engine, whose own drawing wants more than these numbers.
+vi.mock("../src/views/level", () => ({ drawing: { isBare: false } }));
 
 const land = pickLand(() => 11);
 const spot = (x: number, z: number) => new Numbers([x, z]);

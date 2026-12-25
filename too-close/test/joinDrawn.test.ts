@@ -2,9 +2,10 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { pickLand } from "../src/royale/rules";
 import { makeNews, readNews } from "../src/storm/news";
 import { readJoin, readStorms } from "../src/storm/path";
+import { drawing } from "../src/views/level";
 import { shown } from "../src/views/scene";
 import { across } from "../src/views/storm/across";
-import { isOneAt, readAlike, readFoot, readGone, readJoint, readSwell, stepJoin, type Joint } from "../src/views/storm/join";
+import { isOneAt, readAlike, readFoot, readGone, readJoint, readSwell, pairs, stepJoin, taken, type Joint } from "../src/views/storm/join";
 
 const every = 1 / 60;
 const from = -3;
@@ -48,5 +49,32 @@ describe("two storms that become one, for the eye", () => {
         expect(readAlike(isOneAt)).toBe(1);
         expect(readSwell(20)).toBe(1);
         expect(readGone(20)).toBe(1);
+    });
+});
+
+describe("the one that joined, once both stand on one middle", () => {
+    const at = (since: number, isBare: boolean) => {
+        const { seed, storms } = pickLand(() => 2);
+        const plan = { seed, storms };
+        const own = storms.findIndex(({ into }) => into >= 0);
+        const clock = readJoin(plan, own) + since;
+        const was = { ...shown, isBare: drawing.isBare };
+        onTestFinished(() => {
+            drawing.isBare = was.isBare;
+            Object.assign(shown, was);
+        });
+        drawing.isBare = isBare;
+        const moments = readStorms(plan, clock, []);
+        Object.assign(shown, { plan, isMatch: true, stormClock: clock, storms: moments, news: readNews(plan, moments, clock, makeNews()) });
+        const put: number[] = [];
+        stepJoin([], (which) => put.push(which));
+        return { isPair: pairs.some((pair) => pair.own === own), isPut: put.includes(own), isTaken: taken.has(own) };
+    };
+    it("is drawn on until nothing is left of it, and on a phone no more", () => {
+        for (const isBare of [false, true]) expect(at(isOneAt - 0.1, isBare)).toEqual({ isPair: true, isPut: true, isTaken: false });
+        expect(at(isOneAt + 0.1, false)).toEqual({ isPair: true, isPut: true, isTaken: false });
+        expect(at(isOneAt + 0.1, true)).toEqual({ isPair: false, isPut: false, isTaken: true });
+        //  And it stays away while the round's own news of it still fades.
+        expect(at(isOneAt + 0.4, true).isTaken).toBe(true);
     });
 });

@@ -1,12 +1,14 @@
 // @vitest-environment node
-import { readControlled, readLocalPlayer, sendCommand, setTrait, type World } from "@spawnite/engine/core";
+import { readControlled, readGameSeconds, readLocalPlayer, sendCommand, setTrait, type World } from "@spawnite/engine/core";
 import type { TestPage, TestRoom } from "@spawnite/room/testing";
 import { afterEach, expect, it } from "vitest";
 import { CarTrait } from "../src/car/car";
-import { Line, RoundPhase, StandingTrait } from "../src/round/roundRecord";
+import { readOutHead, readReason } from "../src/hud/outWords";
+import { findRound, Line, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
 import { rounds } from "../src/round/rounds";
 import { royale } from "../src/royale/numbers";
 import { readMatchView, readWatchable, type Listed } from "../src/royale/page";
+import { LegKind, readCrewOf, readLegs } from "../src/royale/rules";
 import { isDoneOf } from "../src/royale/seats";
 import { closesFor, takenFor } from "../src/views/camera/moment";
 import { clockOf, inOf, onLand, putBack, reach, roundOf, skipTo, trucksOf, truckOf } from "./royaleRoom";
@@ -71,6 +73,39 @@ it("takes the truck that is out off the land, says its places at once, and gives
     //  And it drives.
     const from = { ...carOf(bea, room.world)!.get(CarTrait)!.position };
     expect(carOf(bea)!.get(CarTrait)!.position.distanceTo(from as never)).toBeLessThan(0.5);
+}, 240_000);
+
+it("places those who go out by their points alone, on the board and in the card's lines", async () => {
+    const { room, pages } = await reach(150, ["Ada"], true);
+    const [ada] = pages as [TestPage];
+    const { storms } = roundOf(room.world);
+    const cut = readLegs().filter(({ kind }) => kind === LegKind.Cut)[1]!;
+    const crewOf = ({ own }: { own: number }) => readCrewOf(storms, own, cut.round);
+    const mine = truckOf(ada, room.world)!;
+    //  Ada's tornado, she with 320, and the other one, in the step of the cut: nobody is paid before it.
+    const [here, there] = [[805, 794, 522, 401, 64, 25, 0], [900, 850, 600, 500, 400, 100, 10, 5]];
+    await room.runAuthoritativeSystem((step) => {
+        for (const car of [...step.world.query(StandingTrait)]) {
+            const standing = car.get(StandingTrait)!;
+            if (standing.isOut) continue;
+            setTrait(step, car, StandingTrait, { points: standing.seat === mine.seat ? 320 : (crewOf(standing) === crewOf(mine) ? here : there).pop()! });
+        }
+        setTrait(step, findRound(step.world)!, RoundTrait, { startedAt: readGameSeconds(step) - cut.from });
+    });
+    expect([here, there]).toEqual([[], []]);
+    await room.play(0.5);
+    //  As the room has it, and as Ada's own page does.
+    for (const world of [room.world, ada.world]) {
+        const { board, out } = readMatchView(roundOf(world), trucksOf(world), mine.seat, clockOf(world));
+        expect(board.map(({ points }) => points)).toEqual([805, 794, 522, 401, 320, 64, 25, 0]);
+        expect(board.map(({ place, isOut }) => [place, isOut])).toEqual(board.map((_, index) => [index + 1, index >= 4]));
+        expect(board[4]!.seat).toBe(mine.seat);
+        //  Among all: one of the other tornado's who went out had more, 400.
+        expect([readOutHead(out), readReason(out, { round: cut.round, rounds: royale.storms.length })]).toEqual([
+            { big: "You finished 10th", small: "out of 32 trucks" },
+            "5th at your tornado. The top 4 made the final.",
+        ]);
+    }
 }, 240_000);
 
 it("lets somebody who comes too late watch, with no truck", async () => {

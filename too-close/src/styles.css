@@ -8,6 +8,14 @@
     height: 100dvh;
 }
 
+/*  A phone that turns shows the page's last picture, still upright, until the
+    page draws again. Where the game's frame is a process of its own, the
+    browser fills the rest with this color, the dark foot of the loading
+    picture, and with the player app's gray where there is none. */
+html {
+    background-color: rgb(20 12 8);
+}
+
 /*  The loading screen in the storm's own colours: its cloud and the game's bone. */
 :root {
     --color-loading-background: #14191b;
@@ -23,6 +31,17 @@
     :root [data-loading-bar-fill]:not([data-done], [data-reduced-motion] *) {
         transition-duration: 2.5s;
     }
+}
+
+/*  The engine fades its whole screen at once, and its words stand where the
+    lobby has its buttons. They go first, so the picture alone gives way to the
+    lobby. The buttons themselves come as they always did, under the picture. */
+[data-loading-cover][inert] [data-loading-foot] {
+    opacity: 0;
+    transition: opacity 0.1s ease-out;
+}
+[data-loading-cover][inert] [data-loading-screen][data-reduced-motion] {
+    opacity: 0 !important;
 }
 
 /*  The engine blurs the picture behind its menu, its shop and its small panes.

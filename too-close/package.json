@@ -75,12 +75,12 @@
                 "physics",
                 "funny"
             ],
-            "tagline": "Get close to the tornado. Too close, and it throws you.",
-            "description": "Up to twelve cars chase one tornado across farm country. The closer you drive, the faster you score, and the closest car scores most.\n\nShove a rival into the storm, or get too close and it takes you: up, around and out over the fields. Land and get back in the chase.\n\nInvite friends with a link, or press Quick play to meet other players. Rounds are three minutes.",
+            "tagline": "32 trucks, four tornadoes. Drive close to yours to stay in.",
+            "description": "Battle royale: 32 trucks and four tornadoes, one of them yours. The closer you drive, the faster you score. The top four at each tornado go on, the tornadoes merge, and the last round has one winner.\n\nChase: up to twelve trucks, one tornado, three minutes. The closest truck scores most.\n\nPlay with whoever is on, or invite friends with a link.",
             "age": "13+",
             "capture": {
                 "file": "store/capture.jpg",
-                "alt": "Five cars on a farm road at dusk, heading for a huge tornado"
+                "alt": "An ice cream truck races away from a burning tornado while a pink pickup with a cow in the back flies through the air."
             }
         },
         "loadingScreen": {

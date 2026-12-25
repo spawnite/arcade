@@ -9,9 +9,8 @@ import { royale } from "../royale/numbers";
 import { Stage } from "../royale/page";
 import { readFirst } from "../views/camera/topThree";
 import { readWatching, turnWatching } from "../views/camera/watch";
-import { namedAt } from "../views/camera/winner";
 import { readPaint } from "../views/car/paints";
-import { keepWords } from "./firstNames";
+import { keepList, keepWords } from "./firstNames";
 import { isPale } from "./tornadoFlag";
 import { readMatch } from "./match";
 import { ordinal, readWatchedPlace } from "./matchWords";
@@ -107,7 +106,7 @@ export function OutCard({ isTouch }: { isTouch: boolean }) {
         return (
             <>
                 <div className={`moment${touch}`}>
-                    <div className="moment-end">
+                    <div ref={keepList} className="moment-end">
                         <ol className="moment-rows">
                             {rows.map(({ seat, place, name, points, paint, isMine }) => (
                                 <li key={seat} className={`${isMine ? "is-mine" : ""}${isMine && !isPale(readPaint(paint)) ? " is-dark" : ""}${points < 0 ? " is-apart" : ""}`} style={{ "--paint": readPaint(paint) } as CSSProperties}>
@@ -119,7 +118,7 @@ export function OutCard({ isTouch }: { isTouch: boolean }) {
                         </ol>
                     </div>
                     {first.map(({ seat, name, place, paint, isMine }) => (
-                        <div key={seat} ref={keepWords(seat)} className={`moment-first${place === 1 ? " is-winner" : ""}${isMine ? " is-mine" : ""}`} data-metal={metals[place]} style={{ "--paint": readPaint(paint), "--told": `${namedAt[place]}s` } as CSSProperties}>
+                        <div key={seat} ref={keepWords(seat)} className={`moment-first${place === 1 ? " is-winner" : ""}${isMine ? " is-mine" : ""}`} data-metal={metals[place]} style={{ "--paint": readPaint(paint) } as CSSProperties}>
                             <span>{ordinal(place)}</span>
                             <b>{name}</b>
                         </div>

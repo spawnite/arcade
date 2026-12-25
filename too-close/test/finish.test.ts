@@ -1,18 +1,19 @@
 // @vitest-environment node
 import type { TestPage, TestRoom } from "@spawnite/room/testing";
 import { afterEach, expect, it, vi } from "vitest";
+import { readEndRows } from "../src/hud/outWords";
 import { RoundPhase } from "../src/round/roundRecord";
 import { royale } from "../src/royale/numbers";
+import { readMatchView } from "../src/royale/page";
 import { readMatchEnd } from "../src/royale/rules";
 import { comesAt, finish, stepFinish } from "../src/views/camera/finish";
-import { stepTopThree } from "../src/views/camera/topThree";
+import { readFirst, stepTopThree } from "../src/views/camera/topThree";
 import { stepWatch } from "../src/views/camera/watch";
 import { clearStage, flashesAt, leap, namedAt, winnerStage } from "../src/views/camera/winner";
 import { type ShownCar, shown, stepShown } from "../src/views/scene";
 import { Finale } from "../src/views/sound/finale";
-import { joinsAt, readHornPitch } from "../src/views/sound/horns";
 import type { Mix } from "../src/views/sound/mix";
-import { putBack, reach, roundOf, skipTo, trucksOf } from "./royaleRoom";
+import { clockOf, putBack, reach, roundOf, skipTo, trucksOf } from "./royaleRoom";
 
 vi.setConfig({ testTimeout: 120_000 });
 afterEach(() => (clearStage(), Object.assign(finish, { age: -1, winner: -1, place: 0, trucks: 0 }), putBack()));
@@ -52,6 +53,34 @@ it("tells each driver of the final their place while everybody still drives, and
     expect([look(pages[0]!, 40).age, winnerStage.isUp]).toEqual([-1, true]);
 });
 
+/** The end's own list and the three beside it, as the card reads them (OutCard.tsx): place, name and points. */
+const readEnd = (room: TestRoom, world: TestRoom["world"]) => {
+    const { seat, name, paint, overall } = placeOf(room, "Ada");
+    const trucks = trucksOf(world);
+    const { board } = readMatchView(roundOf(world), trucks, seat, clockOf(world));
+    const rows = readEndRows(board, { seat, name, paint, place: overall });
+    return { list: rows.map(({ place, name, points }) => [place, name, points]), points: board.map((each) => each.points), first: readFirst(world).map(({ place, name, points }) => [place, name, Math.floor(points)]) };
+};
+
+it("ends a whole final with a list in the order of its points, and its first three beside it", async () => {
+    const { room, pages } = await reach(readMatchEnd() - 89, ["Ada", "Bea"], true);
+    //  Its whole length, nobody's points set.
+    await room.playUntil(() => roundOf(room.world).phase === RoundPhase.Over, { maxSeconds: 100 });
+    const atEnd = readEnd(room, room.world);
+    //  At once, and again after two seconds, when whatever comes late has come.
+    for (const wait of [0.3, 2]) {
+        await room.play(wait);
+        for (const world of [room.world, ...pages.map((page) => page.world)]) {
+            const { list, points, first } = readEnd(room, world);
+            expect(points).toEqual([...points].sort((a, b) => b - a));
+            expect(points[0]).toBeGreaterThan(0);
+            expect(list.map(([place]) => place)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+            expect(first).toEqual(list.slice(0, 3));
+            expect(list).toEqual(atEnd.list);
+        }
+    }
+}, 240_000);
+
 it("shows one who went out before whose truck it is, and tells no place", async () => {
     const { room, pages } = await reach(230, ["Ada", "Bea"], false);
     await skipTo(room, readMatchEnd() - 0.2);
@@ -63,8 +92,8 @@ it("shows one who went out before whose truck it is, and tells no place", async 
 
 it("sounds each rank's own cue once, nothing for who watches, and the first three as the flash shows them", () => {
     const heard: string[] = [];
-    const hits: string[] = [];
-    const mix = { context: { currentTime: 0 }, duck: () => {}, once: (name: string, { at }: { at?: number }) => void (at === undefined ? heard.push(name) : hits.push(`${name} ${at.toFixed(2)}`)) } as unknown as Mix;
+    const hits: [string, number][] = [];
+    const mix = { context: { currentTime: 0 }, duck: () => {}, once: (name: string) => void (winnerStage.isUp && !["arrive", "win"].includes(name) ? hits.push([name, winnerStage.age]) : heard.push(name)) } as unknown as Mix;
     const play = (place: number) => {
         heard.length = 0;
         const finale = new Finale(mix);
@@ -80,21 +109,27 @@ it("sounds each rank's own cue once, nothing for who watches, and the first thre
     //  Each is one recording: the mixer deals out any of the takes that share a name before the hyphen.
     const files = Object.keys(import.meta.glob("../src/assets/sounds/*.ogg")).map((path) => path.slice(path.lastIndexOf("/") + 1, -4));
     for (const cue of ["win", "podium", "place", "arrive"]) expect(files.filter((name) => name.split("-")[0] === cue)).toEqual([cue]);
-    heard.length = 0;
-    const finale = new Finale(mix);
     Object.assign(finish, { age: -1 });
     winnerStage.seat = 3;
     shown.cars = [{ seat: 3, paint: 0 } as ShownCar];
     winnerStage.stands = new Map([3, 5, 8].map((seat) => [seat, { x: 0, z: 0, yaw: 0 }]));
-    for (let picture = 0; picture < 120; picture++) {
-        Object.assign(winnerStage, { isUp: true, age: picture / 60 });
-        finale.step();
-        expect(heard).toEqual(picture / 60 >= flashesAt ? ["arrive"] : []);
-    }
-    //  A hit for each name as it comes, the winner's last, and that truck's horn as it lands.
-    const at = (seconds: number) => (seconds - Math.ceil(flashesAt * 60) / 60).toFixed(2);
+    //  A hit for each name as it comes, the winner's last, and that truck's horn as it lands: on a page that draws slowly too, whose
+    //  pictures each count for a tenth of a second at most.
     const lands = namedAt[1] + leap.seconds;
-    expect(hits).toEqual([`place ${at(namedAt[3])}`, `place ${at(namedAt[2])}`, `place ${at(namedAt[1])}`, `hornstart ${at(lands)}`, `hornend ${at(lands + joinsAt / readHornPitch(0))}`]);
+    for (const each of [1 / 60, 0.1]) {
+        heard.length = hits.length = 0;
+        const finale = new Finale(mix);
+        for (let age = 0; age < 2.5; age += each) {
+            Object.assign(winnerStage, { isUp: true, age });
+            finale.step();
+            expect(heard).toEqual(age >= flashesAt ? ["arrive"] : []);
+        }
+        expect(hits.map(([name]) => name)).toEqual(["place", "place", "place", "hornstart", "hornend"]);
+        for (const [index, at] of [namedAt[3], namedAt[2], namedAt[1], lands, lands].entries()) {
+            expect(hits[index]![1]).toBeGreaterThanOrEqual(at);
+            expect(hits[index]![1] - at).toBeLessThan(each + 1e-6);
+        }
+    }
     //  The winner's song goes on with the flash, once, and nobody else's page plays it.
     for (const [place, rest] of [[1, ["win", "arrive", "win"]], [2, ["podium", "arrive"]], [8, ["place", "arrive"]], [0, ["arrive"]]] as const) {
         heard.length = 0;

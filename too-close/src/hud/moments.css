@@ -184,8 +184,12 @@
     bottom: calc(var(--unit) * 12.4 + var(--under, 0px));
 }
 /* The final's list, small, right over the two ways on, once the three have been told. */
-.moment-end > * {
-    animation: moment-rows 0.4s 2s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+.moment-end:not(.is-told) > *,
+.moment-first:not(.is-told) > * {
+    opacity: 0;
+}
+.moment-end.is-told > * {
+    animation: moment-rows 0.4s cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 .moment-rows {
     display: grid;
@@ -265,8 +269,8 @@
     visibility: visible;
 }
 /* The third is told first and the winner last. */
-.moment-first > * {
-    animation: moment-told 0.3s var(--told) cubic-bezier(0.1, 0.9, 0.2, 1) both;
+.moment-first.is-told > * {
+    animation: moment-told 0.3s cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 .moment-first.is-winner {
     font-size: calc(var(--unit) * 6);
@@ -280,8 +284,10 @@
 .moment-first span {
     font-size: 0.62em;
 }
-/* A long name gives way at its end, as in the lobby. */
+/* A long name is smaller, so that it stands whole over its truck (firstNames.ts), and one that would be too small to read
+   gives way at its end. */
 .moment-first b {
+    font-size: min(1em, max(13px, var(--fits, 1em)));
     max-width: 100%;
     overflow: hidden;
     overflow: clip visible;
@@ -449,8 +455,8 @@
     .moment-out {
         transition: none;
     }
-    .moment-end > *,
-    .moment-first > * {
+    .moment-end.is-told > *,
+    .moment-first.is-told > * {
         animation: none;
     }
 }

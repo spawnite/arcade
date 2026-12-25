@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { type Camera, Vector3 } from "three";
 import { footing, lineZ, isAskCornered, readAcross, readNameHigh, readOpen, readPlaceAt, readRoof, readShape, readWheels, type Shape } from "../views/lineUp";
 import { shown } from "../views/scene";
@@ -47,14 +47,17 @@ export function putPlace(box: HTMLElement, place: number, shape: Shape, people: 
 /** The one empty place on the road, as large as the truck that will stand there. It asks for a friend. */
 export function FriendPlace({ onPress }: { onPress(): void }) {
     const box = useRef<HTMLDivElement>(null);
-    useEachPicture(() => {
+    const put = () => {
         const { camera } = footing;
         if (!camera || !box.current) return;
         const people = Math.max(1, shown.cars.length);
         const open = readOpen(people);
         box.current.style.display = open === undefined ? "none" : "";
         if (open !== undefined) putPlace(box.current, open, readShape(), people, camera);
-    });
+    };
+    //  In its place before it is first drawn: the page can show it a picture before the first of these.
+    useLayoutEffect(put, []);
+    useEachPicture(put);
     return (
         <div className="lob-place" ref={box}>
             <EmptyPlace onPress={onPress} />

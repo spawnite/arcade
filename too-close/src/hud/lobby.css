@@ -444,7 +444,8 @@
 /* An empty place on the road, as large as the truck that will stand there. */
 .lob-place {
     position: absolute;
-    left: var(--middle, 25%);
+    /* Out of the page until it has its place. */
+    left: var(--middle, -100vw);
     top: var(--foot, 60%);
     width: var(--box, 13rem);
     transform: translate(-50%, -100%);

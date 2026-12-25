@@ -130,6 +130,8 @@ export const lens = 46;
 export const flashesAt = 0.35;
 /** Seconds after it comes up that each is named, by their place: the third first and the winner last. */
 export const namedAt = [0, 1.25, 0.9, 0.6] as const;
+/** Seconds after it comes up that the match's list stands beside them. */
+export const listedAt = 2;
 /** Metres from the middle to the far edge of an outer truck, turned as it is. */
 const widest = -places[1].right + 1.8;
 export function readEyeFar(aspect: number) {

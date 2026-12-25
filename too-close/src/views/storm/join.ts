@@ -1,4 +1,5 @@
 import { readJoin, readStorm, makeStormMoment } from "../../storm/path";
+import { drawing } from "../level";
 import { shown } from "../scene";
 import { across } from "./across";
 
@@ -89,6 +90,8 @@ const looksAhead = 1.5;
 
 /** Those that this picture draws as one cloud: the one that goes, and the one it goes into. */
 export const pairs: { own: number; into: number }[] = [];
+/** Those a phone draws no more: from when both stand on one middle, as wide and as bent, the one that stays is all there is to see. */
+export const taken = new Set<number>();
 /** What the joins of this picture do, by the storm's number, and the growth of each. */
 export const joints: Joint[] = [];
 const [mine, its] = [makeStormMoment(), makeStormMoment()];
@@ -118,6 +121,7 @@ export function stepJoin(growth: number[], put: (own: number, x: number, z: numb
     const rows = byHand ? [{ into: -1 }, { into: 0 }] : shown.isMatch ? plan.storms : [];
     across.much.value = 0;
     pairs.length = 0;
+    taken.clear();
     let isTold = false;
     for (let own = 0; own < Math.max(news.storms.length, plan.storms.length); own++) [joints[own], growth[own]] = [makeJoint(), 0];
     for (const [own, { into }] of rows.entries()) {
@@ -127,6 +131,8 @@ export function stepJoin(growth: number[], put: (own: number, x: number, z: numb
         const since = byHand ? byHand.since : stormClock - joinsAt;
         if (since < leansFrom || !Number.isFinite(since)) continue;
         growth[into]! += readSwell(since);
+        const isTaken = drawing.isBare && since >= isOneAt;
+        if (isTaken) taken.add(own);
         if (since >= settlesAt || !at || !storms[own]) continue;
         let pace: Pace | undefined;
         let [x, z] = byHand ? [byHand.x, byHand.z] : [storms[own]!.x - at.x, storms[own]!.z - at.z];
@@ -138,7 +144,7 @@ export function stepJoin(growth: number[], put: (own: number, x: number, z: numb
         }
         const foot = readFoot(since, Math.hypot(x, z), Math.atan2(z, x), pace);
         joins.late[1] = into * 7.3;
-        if (since >= drawnAsOneFrom && since < isGoneAt) pairs.push({ own, into });
+        if (since >= drawnAsOneFrom && since < isGoneAt && !isTaken) pairs.push({ own, into });
         readJoint(since, foot.far, foot.angle, joins, other);
         const [toX, toZ] = [(Math.cos(foot.angle) * foot.far) / 2, (Math.sin(foot.angle) * foot.far) / 2];
         //  Two pairs can join at once, and what flies follows one: the pair that my own storm is of.
@@ -148,7 +154,7 @@ export function stepJoin(growth: number[], put: (own: number, x: number, z: numb
             across.much.value = smooth(-2, -0.4, since) * (1 - smooth(1.2, isOneAt, since));
             isTold = isMine;
         }
-        if ((since > 0 || !byHand) && since < isGoneAt) {
+        if ((since > 0 || !byHand) && since < isGoneAt && !isTaken) {
             const leans = byHand || since <= -looksAhead ? storms[own]! : (readStorm(plan, own, joinsAt - looksAhead, mine), mine);
             put(own, at.x + Math.cos(foot.angle) * foot.far, at.z + Math.sin(foot.angle) * foot.far, into, readAlike(since), { x: leans.leanX, z: leans.leanZ, share: readLeans(since, foot.far) });
         }

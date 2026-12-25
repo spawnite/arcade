@@ -29,6 +29,10 @@ export class Finale {
     private hasArrived = false;
     /** The winner's song has its second half to come. */
     private hasSong = false;
+    /** The second of the last picture up to which the names are told. */
+    private told = 0;
+    /** How much louder these are where no song plays. */
+    private lift = 1;
 
     constructor(private readonly mix: Mix) {}
 
@@ -44,23 +48,30 @@ export class Finale {
         const isThere = winnerStage.isUp && winnerStage.age >= flashesAt;
         if (isThere && !this.hasArrived) {
             const { level, lift } = this.hasSong ? flash.song : flash.alone;
+            this.lift = lift;
             this.mix.once("arrive", { level, priority: 5 });
             if (this.hasSong) this.mix.once("win", { level: cues.win.level, from: halfAt, priority: 5 });
             this.hasSong = false;
-            const now = this.mix.context.currentTime;
-            for (let place = Math.min(3, winnerStage.stands.size); place > 0; place--) {
-                const rate = nameHit.rates[place]!;
-                this.mix.once(nameHit.kind, { at: now + namedAt[place]! - winnerStage.age, duration: nameHit.seconds / rate, level: nameHit.levels[place]! * lift, rate, priority: 5 });
-            }
-            //  The winner's own horn, one tap, as that truck lands.
-            const winner = shown.cars.find(({ seat }) => seat === winnerStage.seat);
-            if (winner) {
-                const rate = readHornPitch(winner.paint);
-                const lands = now + namedAt[1] + leap.seconds - winnerStage.age;
-                this.mix.once("hornstart", { at: lands, level: 0.4 * lift, rate, priority: 4 });
-                this.mix.once("hornend", { at: lands + joinsAt / rate, level: 0.4 * lift, rate, priority: 4 });
-            }
         }
+        if (isThere) this.stepNames(winnerStage.age);
+        else this.told = 0;
         this.hasArrived = isThere;
+    }
+
+    /** A hit for each name as it is told, and the winner's own horn, one tap, as that truck lands: by the picture's own seconds, which run
+     *  slower than the clock on a page that draws slowly. */
+    private stepNames(age: number) {
+        const isNow = (at: number) => this.told < at && age >= at;
+        for (let place = Math.min(3, winnerStage.stands.size); place > 0; place--) {
+            const rate = nameHit.rates[place]!;
+            if (isNow(namedAt[place]!)) this.mix.once(nameHit.kind, { duration: nameHit.seconds / rate, level: nameHit.levels[place]! * this.lift, rate, priority: 5 });
+        }
+        const winner = shown.cars.find(({ seat }) => seat === winnerStage.seat);
+        if (winner && isNow(namedAt[1] + leap.seconds)) {
+            const rate = readHornPitch(winner.paint);
+            this.mix.once("hornstart", { level: 0.4 * this.lift, rate, priority: 4 });
+            this.mix.once("hornend", { at: this.mix.context.currentTime + joinsAt / rate, level: 0.4 * this.lift, rate, priority: 4 });
+        }
+        this.told = age;
     }
 }

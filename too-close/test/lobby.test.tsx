@@ -5,6 +5,7 @@ import { createTestQueue, startTestRoom, type TestPage, type TestRoom } from "@s
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 // @ts-expect-error It comes with vitest's own page, without its types.
 import { JSDOM } from "jsdom";
+import { PerspectiveCamera } from "three";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { driving } from "../src/car/inputs";
 import { game } from "../src/game";
@@ -15,6 +16,9 @@ import { Line, readMyStanding, StandingTrait, waitsForPage } from "../src/round/
 import { rounds } from "../src/round/rounds";
 import { goNext } from "../src/round/ways";
 import { mostPlayers } from "../src/room";
+import { aimAtLine } from "../src/views/camera/chase";
+import { arrange, footing, readPicture } from "../src/views/lineUp";
+import { shown } from "../src/views/scene";
 import { putBack, roundOf, storm } from "./royaleRoom";
 
 afterEach(() => {
@@ -109,6 +113,41 @@ it("shows the choice of the truck, and one open place for a friend until the par
     await press(lobby, room, /Private match or/);
     expect(lobby.queryByRole("listitem")).toBeNull();
     expect(lobby.container.textContent).toContain(`${mostPlayers} of ${mostPlayers} players`);
+});
+
+it.each([0, 1, 2, 3])("has the open place where it stood from the first moment after a search is cancelled, with %i friends", async (others) => {
+    const { room, lobby } = await open(others);
+    //  The picture as a phone on its side has it, which no test draws.
+    const cars = shown.cars;
+    const camera = new PerspectiveCamera();
+    const trucks = Array.from({ length: others + 1 }, () => ({}) as (typeof cars)[number]);
+    onTestFinished(() => void ((shown.cars = cars), (footing.camera = undefined)));
+    [shown.cars, footing.camera] = [trucks, camera];
+    vi.stubGlobal("innerWidth", 844);
+    vi.stubGlobal("innerHeight", 390);
+    camera.aspect = 844 / 390;
+    aimAtLine(camera, readPicture(trucks.length, "low"), footing, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    arrange(trucks, trucks[0]);
+    await play(room, 0.2);
+
+    const find = () => lobby.container.querySelector<HTMLElement>(".lob-place");
+    const read = (box: HTMLElement) => `${box.className} ${box.style.cssText}`;
+    const before = read(find()!);
+    expect(before).toContain("--middle");
+    //  Every place that comes onto the page, as it is before the page is drawn.
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => find() && seen.push(read(find()!)));
+    watch.observe(lobby.container, { childList: true, subtree: true });
+    await press(lobby, room, /^Play/);
+    expect(find()).toBeNull();
+    await act(async () => void (await new Promise((done) => setTimeout(done, 800))));
+    await press(lobby, room, /Cancel/);
+    await play(room, 1);
+    watch.disconnect();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set([...seen, read(find()!)])).toEqual(new Set([before]));
 });
 
 it("gives the host two games, a search and a private match, and shows a friend the same without a press", async () => {

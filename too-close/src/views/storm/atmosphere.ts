@@ -712,6 +712,8 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
     /** Whichever of the two a place is deeper in: the light on its wall is that one's. */
     const by: Spot = twin ? readSpot(twin.from) : spot;
     const [readOther, readShade, readDepth] = [twin && makeFunnel(isBare, twin.spot, "pair"), makeFunnel(isBare, by, "shade"), makeFunnel(isBare, by, "depth")];
+    /** Bare, one look for the two: at each place that of the one it is deeper in. */
+    const readEither = twin && isBare ? makeFunnel(isBare, by, "pair") : undefined;
     const isOther = float(0).toVar() as any;
     /** How much of what is seen at a place is the other's. */
     const share = float(0).toVar() as any;
@@ -796,8 +798,34 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
                 const ends = up.mul(46).add(12) as any;
                 return away.add(back).lessThan(ends).or(p.y.lessThan(46).and(gone.lessThan(0.98)).and(away.lessThan(ends.add(smoothstep(46, 38, p.y).mul(46)))));
             };
-            if (twin) If(isTwo.lessThan(0.5).or(isNear(spot, readAxis, d)), () => { d.assign(readFunnel(p)); });
-            if (twin) If(isTwo.greaterThan(0.5), () => {
+            if (readEither) {
+                //  How deep it is in each by their rounds alone. Where they cross, grain by grain it is one or the other,
+                //  and as they become alike the one that stays.
+                const [ours, theirs] = [vec2(0).toVar(), vec2(0, 1000).toVar()] as any[];
+                const readHull = (its: Spot, axis: any, said: any) => {
+                    const wide = makeRadius(its)(p.y).toVar() as any;
+                    const collar = exp(max(p.y, 0).div(-6.8)).mul(its.foot.z).mul(8.5) as any;
+                    const rough = mix(float(4.2), float(38), pow(clamp(p.y.div(cloudBase), 0, 1), 1.7)) as any;
+                    said.y.assign(length(vec2(p.x, p.z).sub(axis(p.y))).sub(wide).add(its.wrap!.w.mul(rough.add(wide).add(24))));
+                    said.x.assign(said.y.negate().add(collar));
+                };
+                readHull(spot, readAxis, ours);
+                If(isTwo.greaterThan(0.5), () => { readHull(twin!.spot, readOtherAxis, theirs); });
+                const soft = mix(float(2.2), float(9), clamp(p.y.div(cloudBase), 0, 1)) as any;
+                const over = theirs.x.sub(ours.x).add(fract(jitter.add(at.mul(0.37))).sub(0.5).sub(twin!.spot.wrap!.z.mul(0.55)).mul(soft)) as any;
+                const goes = select(isTwo.greaterThan(0.5).and(over.greaterThan(0)), float(1), float(0)).toVar() as any;
+                If(goes.notEqual(isOther), () => {
+                    isOther.assign(goes);
+                    const now = readSpot(select(goes.greaterThan(0.5), twin!.at, twin!.from)) as any;
+                    for (const name of ["foot", "own", "lean", "growth", "bend", "wrap", "late", "dust"] as const) (by as any)[name].assign(now[name]);
+                });
+                share.assign(goes);
+                const away = min(ours.y, theirs.y).toVar() as any;
+                d.z.assign(away.negate());
+                const ends = pow(clamp(p.y.div(cloudBase), 0, 1), 1.7).mul(46).add(12) as any;
+                If(isTwo.lessThan(0.5).or(away.lessThan(ends.add(smoothstep(46, 38, p.y).mul(46)))), () => { d.assign(readEither(p)); });
+            } else if (twin) If(isTwo.lessThan(0.5).or(isNear(spot, readAxis, d)), () => { d.assign(readFunnel(p)); });
+            if (twin && !readEither) If(isTwo.greaterThan(0.5), () => {
                 If(isNear(twin.spot, readOtherAxis, o), () => { o.assign(readOther!(p)); });
                 const over = o.z.sub(d.z).toVar() as any;
                 const goes = select(over.greaterThan(0), float(1), float(0)).toVar() as any;
