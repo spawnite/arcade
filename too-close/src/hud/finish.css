@@ -1,0 +1,220 @@
+/* My place as the match is decided: over the play, and from the dust on over the final's list. */
+.finish {
+    --unit: min(1vw, 1.78vh);
+    --metal: #f3ead9;
+    --big: calc(var(--unit) * 13);
+    --goes: 0.45s cubic-bezier(0.3, 0, 0.1, 1);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    font-family: "Archivo", "Arial Narrow", sans-serif;
+    font-stretch: 62%;
+    font-weight: 900;
+    line-height: 0.8;
+    letter-spacing: -0.02em;
+    color: var(--metal);
+}
+/* As the words of the last picture beside it (moments.css). */
+.finish.is-touch {
+    --unit: max(7.3px, min(1vw, 1.78vh));
+    --left: var(--game-inset-left, env(safe-area-inset-left, 0px));
+    --under: var(--game-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+.finish[data-metal="gold"] {
+    --metal: #ffc94f;
+    --big: calc(var(--unit) * 24);
+}
+.finish[data-metal="silver"] {
+    --metal: #dbe4ea;
+    --big: calc(var(--unit) * 17);
+}
+.finish[data-metal="bronze"] {
+    --metal: #f8bf95;
+    --big: calc(var(--unit) * 17);
+}
+.finish-place {
+    position: absolute;
+    left: 50%;
+    top: calc(var(--unit) * 7 + var(--game-inset-top, env(safe-area-inset-top, 0px)));
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--big) * 0.12);
+    translate: -50%;
+    isolation: isolate;
+    white-space: nowrap;
+    text-shadow: 0 calc(var(--big) * 0.02) 0 rgb(40 22 4 / 85%), 0 calc(var(--big) * 0.05) calc(var(--big) * 0.22) rgb(8 10 10 / 80%);
+    animation: finish-hit 0.34s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+    transition: var(--goes) left, var(--goes) top, var(--goes) translate;
+}
+.finish-place b {
+    font: inherit;
+    font-size: var(--big);
+    transition: var(--goes) font-size;
+}
+.finish-place span {
+    font-size: calc(var(--big) * 0.36);
+    color: #f3ead9;
+    transition: var(--goes) font-size;
+}
+/* Behind the dust it goes to its place over the final's list, which comes in under it. The list's height follows from its
+   rows, one more and a gap for who was out before the final. */
+.finish.is-held {
+    --big: calc(var(--unit) * 8.6);
+    --row: 3.25;
+    --foot: 12.4;
+    --list: calc(var(--unit) * (var(--rows) * var(--row) - 0.25 + var(--apart, 0)));
+}
+.finish.is-held.is-out {
+    --apart: calc(var(--row) + 0.8);
+}
+.finish.is-held[data-metal="gold"] {
+    --big: calc(var(--unit) * 13);
+}
+.finish.is-held:is([data-metal="silver"], [data-metal="bronze"]) {
+    --big: calc(var(--unit) * 10.4);
+}
+.is-held .finish-place {
+    left: calc(var(--unit) * 5 + var(--left, 0px));
+    top: calc(100% - var(--under, 0px) - var(--unit) * (var(--foot) + 1.4) - var(--list) - var(--big) * 0.8);
+    translate: 0;
+}
+/* Light from behind it, out to all sides. */
+.finish-rays {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: -1;
+    width: calc(var(--big) * 3.6);
+    aspect-ratio: 1;
+    margin: calc(var(--big) * -1.8) 0 0 calc(var(--big) * -1.8);
+    background:
+        radial-gradient(closest-side, color-mix(in srgb, var(--metal) 70%, transparent), transparent 62%),
+        repeating-conic-gradient(from 4deg, color-mix(in srgb, var(--metal) 80%, transparent) 0 3deg, transparent 5deg 15deg, color-mix(in srgb, var(--metal) 55%, transparent) 17deg 18deg, transparent 20deg 30deg);
+    mask-image: radial-gradient(closest-side, #000 20%, transparent);
+    opacity: 0;
+    animation: finish-rays 1.1s cubic-bezier(0.1, 0.8, 0.3, 1) both;
+}
+/* The winner's stay, and turn slowly. */
+.is-first .finish-rays {
+    animation: finish-rays-first 4s cubic-bezier(0.05, 0.8, 0.2, 1) both;
+}
+/* Only the winner's are still there as it goes over the list. */
+.is-held .finish-rays {
+    animation: none;
+}
+.is-first.is-held .finish-rays {
+    animation: finish-rays-go 0.3s both;
+}
+.finish-flash {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 46% 52% at 50% 58%, #fff3c4, rgb(255 185 56 / 70%) 40%, transparent);
+    animation: finish-flash 0.4s ease-out both;
+}
+@keyframes finish-hit {
+    from {
+        opacity: 0;
+        scale: 2.1;
+    }
+    55% {
+        opacity: 1;
+        scale: 0.94;
+    }
+}
+@keyframes finish-rays {
+    from {
+        opacity: 0.9;
+        scale: 0.2;
+    }
+    to {
+        opacity: 0;
+        scale: 1;
+    }
+}
+@keyframes finish-rays-first {
+    from {
+        opacity: 1;
+        scale: 0.15;
+        rotate: 0deg;
+    }
+    30% {
+        opacity: 0.8;
+    }
+    to {
+        opacity: 0.5;
+        scale: 1;
+        rotate: 14deg;
+    }
+}
+@keyframes finish-rays-go {
+    from {
+        opacity: 0.5;
+        rotate: 14deg;
+    }
+    to {
+        opacity: 0;
+        rotate: 14deg;
+    }
+}
+@keyframes finish-flash {
+    from {
+        opacity: 0.8;
+    }
+    to {
+        opacity: 0;
+    }
+}
+@media (max-aspect-ratio: 1/1) {
+    .finish,
+    .finish.is-touch {
+        --unit: min(1.9vw, 0.95vh);
+        --over: max(4.5rem, var(--game-inset-top-left-height, 0px));
+    }
+    .finish-place {
+        top: calc(var(--unit) * 12 + var(--over));
+    }
+    /* Over the list there too, in the middle: its foot is where the largest one's is. */
+    .finish.is-held[data-metal="gold"] {
+        --big: calc(var(--unit) * 11.5);
+    }
+    .is-held .finish-place {
+        left: 50%;
+        top: calc(var(--over) + 0.5rem + var(--unit) * 9.2 - var(--big) * 0.8);
+        translate: -50%;
+    }
+}
+/* A phone on its side: the list is lower there (moments.css), and the place stays under the app's buttons. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+    .finish.is-touch.is-held {
+        --row: 2.65;
+        --foot: 9;
+    }
+    .finish.is-touch.is-held:not([data-metal=""]) {
+        --big: calc(var(--unit) * 10);
+    }
+}
+/* All of the play's own words make room for it, at once, and stay away until the last picture: one that fades by itself would
+   still be there under it, and all would be back while the dust closes. */
+.chase.is-royale:is(.is-done, .is-over) > * {
+    visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+    .finish-place,
+    .finish-rays,
+    .finish.is-first .finish-rays {
+        animation: none;
+    }
+    .finish {
+        --goes: 0s;
+    }
+    .finish-rays {
+        opacity: 0.4;
+    }
+    .is-held .finish-rays {
+        opacity: 0;
+    }
+    .finish-flash {
+        display: none;
+    }
+}

@@ -1,9 +1,10 @@
 import { DeviceClass, Game, QualityLevel, Scene } from "@spawnite/engine";
 import { game } from "../game";
+import { products } from "../products";
 import { Play } from "../scenes/Play";
 import { isFilm } from "../views/film";
 import { keepBeat } from "../views/beat";
-import { pickStart, readDots, readHeld, readRatio, readShort, rungs } from "../views/level";
+import { leastSharp, pickStart, readDots, readHeld, readRatio, readShort, rungs } from "../views/level";
 import { firstSharp, readSharpRatio } from "../views/sharp";
 
 const query = new URLSearchParams(location.search);
@@ -23,6 +24,9 @@ if (isTouch && !isFilm) keepBeat();
 export const app = (
     <Game
         game={game}
+        products={products}
+        //  Its one way in is in the lobby (hud/ShopWay.tsx).
+        shop={{ menuEntry: false }}
         defaultVolumes={isFilm ? undefined : { voiceVolume: 150 }}
         quality={{
             levels: {
@@ -34,10 +38,10 @@ export const app = (
             },
             //  Automatic begins where this machine was last found to keep up, else
             //  by how many dots its screen has. A phone begins on the plainest.
-            start: ({ deviceClass }) => {
+            start: ({ deviceClass, renderer }) => {
                 if (isFilm) return QualityLevel.High;
                 const hasCard = deviceClass === DeviceClass.GraphicsCard || deviceClass === DeviceClass.GraphicsCardLargeScreen;
-                return rungs[readHeld() ?? -1] ?? (deviceClass === DeviceClass.Touch ? QualityLevel.Minimum : hasCard || deviceClass === DeviceClass.Computer ? rungs[pickStart(readDots(), hasCard)] : undefined);
+                return rungs[readHeld() ?? -1] ?? (deviceClass === DeviceClass.Touch ? QualityLevel.Minimum : hasCard || deviceClass === DeviceClass.Computer ? rungs[pickStart(readDots(), hasCard, renderer)] : undefined);
             },
             //  The levels above already say how many dots are drawn.
             startPixelRatio: { [DeviceClass.Computer]: Infinity, [DeviceClass.Touch]: Infinity },
@@ -45,7 +49,8 @@ export const app = (
             startFrameRateCap: () => (isTouch ? null : undefined),
             //  The engine's own way down reads the card's time, which a phone held to 30 stretches
             //  by slowing its card. Ours goes by pictures that come late (pace.ts).
-            dynamicResolution: { enabled: false, minimumScale: 0.9 },
+            //  A computer's is turned on for Low under Automatic alone (views/useLevel.ts): the engine keeps the least it is given here.
+            dynamicResolution: { enabled: false, minimumScale: isTouch ? 0.9 : leastSharp },
         }}
         //  A phone's first load, measured slowed four times; the engine counts a phone's half as long again.
         loadingTimes={isTouch ? { assetsSeconds: 3, shadersSeconds: 4 } : undefined}

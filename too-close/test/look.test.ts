@@ -16,17 +16,68 @@ const place = () => {
 };
 const truck = new Vector3(0, 38, 0);
 
-it("leaves the driver's camera alone until the mouse means it", () => {
+it("turns by all the mouse asked for in the very next picture, however fast the pictures come", () => {
+    for (const rate of [30, 60, 144]) {
+        const look = makeLook();
+        let asked = 0;
+        for (const push of [300, 1, -40, 7, 0, 90]) {
+            pushLook(look, push, push / 10);
+            asked += push * 0.0036;
+            stepLook(look, 1 / rate, true, 20);
+            expect(look.yaw).toBeCloseTo(asked, 6);
+            expect(look.pitch).toBeCloseTo(asked / 10, 6);
+        }
+        //  And it stands still at once: nothing glides on after the hand.
+        for (let at = 0; at < 1; at += 1 / rate) stepLook(look, 1 / rate, true, 20);
+        expect(look.yaw).toBeCloseTo(asked, 6);
+    }
+});
+
+it("loses nothing of a slow hand's first pixels", () => {
     const look = makeLook();
-    pushLook(look, meant - 2, 0);
-    play(look, 0.5);
-    //  A second bump of the desk does not add to the first.
-    pushLook(look, meant - 2, 0);
-    play(look, 0.1);
-    const camera = place();
-    applyLook(camera, truck, look);
-    expect(camera.position.equals(place().position)).toBe(true);
-    expect(camera.quaternion.equals(place().quaternion)).toBe(true);
+    for (let i = 1; i <= 60; i++) {
+        pushLook(look, 1, 0);
+        stepLook(look, 1 / 60, true, 20);
+        expect(look.yaw / 0.0036).toBeCloseTo(i, 6);
+    }
+});
+
+it("never pulls back while the hand is still on its way, however slowly", () => {
+    //  Pixels a second. The slowest gives a pixel every sixth of a second.
+    for (const speed of [6, 15, 40, 100]) {
+        const look = makeLook();
+        let [sent, last] = [0, 0];
+        for (let picture = 1; sent < 60; picture++) {
+            const upTo = Math.floor((speed * picture) / 60);
+            if (upTo > sent) pushLook(look, upTo - sent, 0);
+            sent = upTo;
+            stepLook(look, 1 / 60, true, 20);
+            expect(look.yaw).toBeGreaterThanOrEqual(last);
+            expect(look.yaw).toBeCloseTo(sent * 0.0036, 6);
+            last = look.yaw;
+        }
+    }
+});
+
+it("goes straight home after a bump of the desk, to the tilt it had", () => {
+    for (const tilt of [0, 0.144]) {
+        const look = makeLook();
+        if (tilt) {
+            pushLook(look, 0, tilt / 0.0036);
+            play(look, 4);
+        }
+        for (let i = 0; i < 8; i++) {
+            pushLook(look, meant - 4, meant - 5);
+            play(look, 1 / 60);
+            const bumped = look.yaw;
+            expect(bumped).toBeGreaterThan(0);
+            play(look, 0.75);
+            expect(look.yaw).toBeLessThan(bumped * 0.75);
+            play(look, 4);
+            expect(look.yaw).toBe(0);
+            expect(look.pitch).toBeCloseTo(tilt, 2);
+        }
+    }
 });
 
 it("turns right with the mouse, the truck where it was in the picture, and comes back once the mouse rests", () => {
@@ -190,7 +241,7 @@ it("goes all the way round and on, and comes home the shorter way with no jump",
             farthest = Math.max(farthest, now.distanceTo(last));
             last = now;
         };
-        while (Math.abs(look.wantedYaw) < Math.PI * 3.5) {
+        while (Math.abs(look.yaw) < Math.PI * 3.5) {
             pushLook(look, way * 12, 0);
             step();
         }

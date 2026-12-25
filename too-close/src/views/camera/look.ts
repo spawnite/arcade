@@ -4,14 +4,15 @@ import { readHeight } from "../../world/land";
 //  The mouse turns the view round the truck, and it comes back behind it once
 //  the mouse has rested. Never turned, it is nothing: the driver's camera
 //  stands as it is. The keys know nothing of it, and it knows nothing of them.
+//  The view turns with the hand, one to one and in the next picture: only the
+//  way home is eased, and how the camera follows the truck (chase.ts).
 
 export interface Look {
     /** Radians the view is turned by, to the right and from above. To the side it goes round and round. */
     yaw: number;
     pitch: number;
-    /** What the mouse asks for, which the two above follow. */
-    wantedYaw: number;
-    wantedPitch: number;
+    /** The tilt it goes home to. */
+    tilt: number;
     /** How fast each goes home, in radians a second. */
     yawPace: number;
     pitchPace: number;
@@ -22,13 +23,15 @@ export interface Look {
     stilled: number;
     /** The right button is down, which holds the view. */
     isHeld: boolean;
+    /** The push was no bump, so the view stays a while before it goes home. */
+    isMeant: boolean;
 }
 
-export const makeLook = (): Look => ({ yaw: 0, pitch: 0, wantedYaw: 0, wantedPitch: 0, yawPace: 0, pitchPace: 0, rested: Infinity, nudged: 0, stilled: Infinity, isHeld: false });
+export const makeLook = (): Look => ({ yaw: 0, pitch: 0, tilt: 0, yawPace: 0, pitchPace: 0, rested: Infinity, nudged: 0, stilled: Infinity, isHeld: false, isMeant: false });
 
-/** Page pixels the mouse goes before it means to look: a bumped desk is less. */
+/** Page pixels the mouse goes before the view stays where it was turned: a bumped desk is less, and goes straight home. */
 export const meant = 14;
-/** The same for a view that is turned already, to hold it: a hand that only lies on the mouse is less. */
+/** The same for a view that stays already, to hold it on: a hand that only lies on the mouse is less. */
 const keeps = 3;
 /** Seconds without a push that end one. */
 const pushEnds = 0.25;
@@ -41,7 +44,6 @@ const highest = 0.85;
 /** The tilt that a player keeps, and the one too small to be meant. */
 const keptTilt = 0.21;
 const noTilt = 0.04;
-const follows = 22;
 /** Nine tenths of the way home in a second and a half, and never a whirl. */
 const returns = 2.6;
 const quickest = 2.1;
@@ -53,13 +55,13 @@ export function pushLook(look: Look, x: number, y: number, speed = 1) {
     if (look.stilled > pushEnds) look.nudged = 0;
     look.stilled = 0;
     look.nudged += Math.hypot(x, y);
-    const isTurned = look.wantedYaw !== 0;
-    if (look.nudged > (isTurned ? keeps : meant)) {
+    if (look.nudged > (look.isMeant ? keeps : meant)) {
+        look.isMeant = true;
         look.rested = 0;
-        look.yawPace = look.pitchPace = 0;
-    } else if (!isTurned) return;
-    look.wantedYaw += x * radiansPerPixel * speed;
-    look.wantedPitch = Math.max(lowest, Math.min(highest, look.wantedPitch + y * radiansPerPixel * speed));
+    }
+    if (!look.isMeant || look.rested === 0) look.yawPace = look.pitchPace = 0;
+    look.yaw += x * radiansPerPixel * speed;
+    look.pitch = Math.max(lowest, Math.min(highest, look.pitch + y * radiansPerPixel * speed));
 }
 
 /** The way home from `off`, eased at both ends. */
@@ -75,29 +77,27 @@ function goHome(off: number, pace: number, seconds: number, returning: number): 
 export function stepLook(look: Look, seconds: number, isFree: boolean, forward: number) {
     look.stilled += seconds;
     look.rested = look.isHeld ? 0 : look.rested + seconds;
-    if (!isFree || look.rested > stays) {
-        //  Whole turns made are dropped from both alike, so nothing moves and the shorter way is left.
-        const turns = Math.round(look.wantedYaw / (Math.PI * 2)) * Math.PI * 2;
-        look.wantedYaw -= turns;
-        look.yaw -= turns;
+    //  Nothing pulls against a hand that moves: a bump goes home once the mouse is still again.
+    const goesHome = look.rested > stays && (look.isMeant || look.stilled > pushEnds);
+    if (!isFree || goesHome) {
+        //  Whole turns made are dropped, so nothing moves and the shorter way is left.
+        look.yaw -= Math.round(look.yaw / (Math.PI * 2)) * Math.PI * 2;
     }
     if (!isFree) {
-        [look.wantedYaw, look.yawPace] = goHome(look.wantedYaw, look.yawPace, seconds, returns * 2);
-        [look.wantedPitch, look.pitchPace] = goHome(look.wantedPitch, look.pitchPace, seconds, returns * 2);
-    } else if (look.rested > stays) {
-        const time = seconds * Math.max(0, Math.min(1, (forward - rolls) / (runs - rolls)));
-        [look.wantedYaw, look.yawPace] = goHome(look.wantedYaw, look.yawPace, time, returns);
+        look.isMeant = false;
+        look.tilt = 0;
+        [look.yaw, look.yawPace] = goHome(look.yaw, look.yawPace, seconds, returns * 2);
+        [look.pitch, look.pitchPace] = goHome(look.pitch, look.pitchPace, seconds, returns * 2);
+    } else if (goesHome) {
         //  Up and down it stays as the player put it, short of the far ends.
-        const tilt = Math.abs(look.wantedPitch) < noTilt ? 0 : Math.max(-keptTilt, Math.min(keptTilt, look.wantedPitch));
-        const [over, pace] = goHome(look.wantedPitch - tilt, look.pitchPace, time, returns);
-        look.wantedPitch = tilt + over;
+        if (look.isMeant) look.tilt = Math.abs(look.pitch) < noTilt ? 0 : Math.max(-keptTilt, Math.min(keptTilt, look.pitch));
+        const time = seconds * Math.max(0, Math.min(1, (forward - rolls) / (runs - rolls)));
+        [look.yaw, look.yawPace] = goHome(look.yaw, look.yawPace, time, returns);
+        const [over, pace] = goHome(look.pitch - look.tilt, look.pitchPace, time, returns);
+        look.pitch = look.tilt + over;
         look.pitchPace = pace;
+        if (look.yaw === 0 && over === 0) look.isMeant = false;
     }
-    const share = 1 - Math.exp(-seconds * follows);
-    look.yaw += (look.wantedYaw - look.yaw) * share;
-    look.pitch += (look.wantedPitch - look.pitch) * share;
-    if (look.wantedYaw === 0 && Math.abs(look.yaw) < 0.0005) look.yaw = 0;
-    if (look.wantedPitch === 0 && Math.abs(look.pitch) < 0.0005) look.pitch = 0;
 }
 
 const up = new Vector3(0, 1, 0);

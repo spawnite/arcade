@@ -45,7 +45,7 @@ export function readDrawn(x: number, z: number) {
 const bump = 0.09;
 const droop = 0.17;
 /** How far a tire goes into a field. */
-const soft = 0.045;
+const soft = 0.075;
 /** How soft the ground is, 0 to 1: beside a road the bank is packed hard. */
 export function readSoft(x: number, z: number) {
     const past = Math.min(measureRoad(x), measureRoad(z)) - roadHalf;

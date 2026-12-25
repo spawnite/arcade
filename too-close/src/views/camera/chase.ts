@@ -1,9 +1,15 @@
-import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { CarMode } from "../../car/drive";
 import { readHeight } from "../../world/land";
 import { isAimedAt } from "../duel";
-import { readDread, readIsDriving, shown } from "../scene";
+import { readDread, readIsDriving, shown, type ShownCar } from "../scene";
+import { footing, lineZ, nameLow, type Picture, readAcross, readPicture, readShape } from "../lineUp";
 import { applyLook, myLook, stepLook } from "./look";
+import { Moment } from "./moment";
+import { readCuts, readMoment } from "./watch";
+import { highest, isInside, makeRise, makeStand, readNearest, stepRise, stepStand } from "./rise";
+import { lens as winnerLens, readAside, readEyeAt, winnerStage } from "./winner";
+import { meetsAt } from "../storm/join";
 
 //  The driver's camera: low behind the car, turned part of the way toward
 //  the funnel, so the driver sees both how close it stands and who is
@@ -14,8 +20,9 @@ const state = {
     yawRate: 0,
     boom: 8,
     height: 2.6,
-    /** Metres more, to clear the roof of a truck beside the eye. */
-    lift: 0,
+    /** Metres more, to clear the roof of a truck that comes to where the eye is. */
+    rise: makeRise(),
+    stand: makeStand(),
     fov: 60,
     /** Seconds of this boost, how far the car got away, and how the view opened. */
     boosting: 0,
@@ -42,11 +49,13 @@ const state = {
     doer: -1,
     /** 0 to 1: a rival about to hit is right behind, so the eye goes over it. */
     trail: 0,
-    /** 1 while the cars stand on the start line, and on its way to 0 after. */
-    line: 0,
+    /** The cuts there were: after one the camera is put down anew. */
+    cuts: 0,
     /** The one the player put in, and 0 to 1 how far the view goes after it. */
     victim: -1,
     watch: 0,
+    /** 0 to 1: how far my truck has moved aside for the words of the card, once out. */
+    room: 0,
     look: new Vector3(),
     eye: new Vector3(),
 };
@@ -80,6 +89,18 @@ const hastens = 2.3;
 /** The most the view ever turns, in radians a second. */
 const whips = 2.6;
 const faced = new Quaternion();
+/** Metres from the storm within which its becoming one with another shakes the view, and for how many seconds. */
+const joltsWithin = 260;
+const joltsFor = 0.7;
+/** How hard, from how long ago they met and how far off: beside it like a slam that lands, and far off not at all. */
+export const readJolt = (joinedAge: number | null, distance: number) =>
+    joinedAge === null || joinedAge < 0 || joinedAge > joltsFor ? 0 : 0.3 * (1 - joinedAge / joltsFor) * Math.max(0, 1 - distance / joltsWithin);
+/** Seconds a hit on something of the land is felt in the view. */
+const bumpFor = 0.3;
+/** How hard, by the speed it cost, metres a second: a wall gives nothing back, so it is felt at half the speed boards are.
+ *  A twig is not felt at all, and no hit as hard as another truck's. */
+export const readBump = ({ wallAge, wallSpeed, isWall }: { wallAge: number; wallSpeed: number; isWall: boolean }) =>
+    wallAge < 0 || wallAge > bumpFor || wallSpeed <= 3 ? 0 : 0.24 * Math.min(1, wallSpeed / (isWall ? 24 : 46)) * (1 - wallAge / bumpFor);
 const turnRound = (angle: number) =>
     angle - Math.PI * 2 * Math.round(angle / (Math.PI * 2));
 const smooth = (value: number) => {
@@ -87,9 +108,28 @@ const smooth = (value: number) => {
     return share * share * (3 - 2 * share);
 };
 
+/** How far right of the middle the watched truck stands while the lobby is up, in halves of the picture: clear of the block
+ *  low on the right. By the lens, so the way the camera goes with it stays as it is. */
+export const besideMenu = -0.2;
+export function shiftLens(camera: PerspectiveCamera, by: number) {
+    camera.filmOffset = -by * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect * camera.getFilmWidth();
+}
+
 export function stepChase(camera: PerspectiveCamera, seconds: number) {
     const car = shown.mine;
+    const moment = readMoment();
+    camera.filmOffset = 0;
+    if (state.cuts !== readCuts()) {
+        state.cuts = readCuts();
+        state.isPlaced = false;
+        state.stand = makeStand();
+        state.rise = makeRise();
+    }
+    if ((moment === Moment.Winner || moment === Moment.Board) && placeOnWinner(camera)) return;
+    winnerStage.cleared.clear();
     if (!car) {
+        //  With nobody to go with the last picture stays.
+        if (moment !== Moment.None && state.eye.lengthSq() > 0) return;
         camera.position.set(0, 7, 150);
         camera.lookAt(shown.storm.x, 34, shown.storm.z);
         state.isPlaced = false;
@@ -155,17 +195,18 @@ export function stepChase(camera: PerspectiveCamera, seconds: number) {
     const isFlying = car.mode === CarMode.Air && car.modeAge > 0.15 && !isGrounded;
     state.up += ((isUp ? 1 : 0) - state.up) * Math.min(1, seconds * (isUp ? (car.shovedAge >= 0 && car.shovedAge < 1.3 ? 1.5 : 3.2) : 4));
     //  With rivals about its back it rises, to keep the car in sight.
+    const isHeldStill = stepStand(state.stand, pace, isGrounded, seconds);
     let crowd = 0;
     for (const other of shown.cars) {
-        if (other === car || other.mode === CarMode.Lifted) continue;
+        if (isHeldStill || other === car || other.mode === CarMode.Lifted) continue;
         const ox = other.position.x - car.position.x;
         const oz = other.position.z - car.position.z;
         const back = -(ox * ahead.x + oz * ahead.z);
         const across = Math.abs(ox * ahead.z - oz * ahead.x);
         crowd = Math.max(crowd, smooth((back + 1) / 3) * smooth((12 - back) / 3) * smooth((4.6 - across) / 2.2));
     }
-    const heightWanted = 2.15 + Math.max(crowd * 1.3, shown.clock < state.foeUntil ? 0.8 + 1 * state.trail : 0) - (shown.clock < state.preyUntil ? 0.6 * (1 - crowd) : 0);
-    state.height += (heightWanted - state.height) * Math.min(1, seconds * (heightWanted < state.height ? (isGrounded ? settles : 2) : crowd > 0.3 ? 4 : 2));
+    const heightWanted = 2.15 + (shown.clock < state.foeUntil && !isHeldStill ? 0.8 + 1 * state.trail : 0) - (shown.clock < state.preyUntil ? 0.6 * (1 - crowd) : 0);
+    state.height += (heightWanted - state.height) * Math.min(1, seconds * (heightWanted < state.height ? (isGrounded ? settles : 2) : 2));
     //  Whoever swings at the player is in the picture before the hit lands:
     //  it eases back past that car and leans the view its way.
     for (const other of shown.cars)
@@ -297,15 +338,17 @@ export function stepChase(camera: PerspectiveCamera, seconds: number) {
         );
         wantedLook.lerp(ahead, share);
     }
-    //  Never in another truck, nor low behind its roof: it goes over it.
-    let over = 0;
-    for (const other of shown.cars) {
-        if (other === car || other.mode === CarMode.Lifted) continue;
-        const far = Math.hypot(other.position.x - wantedEye.x, other.position.z - wantedEye.z);
-        if (far < 6.4 && other.position.y < wantedEye.y + 1) over = Math.max(over, other.position.y + 1.4 + 2.5 * smooth((6.4 - far) / 3.6) - wantedEye.y);
-    }
-    state.lift += (over - state.lift) * Math.min(1, seconds * (over < state.lift ? (isGrounded ? settles * 2 : 6) : 9));
-    wantedEye.y += state.lift;
+    //  Nor low behind another truck's roof: it goes over it, and looks down a little less than it went up.
+    let over = crowd * highest * 0.7;
+    if (!isHeldStill)
+        for (const other of shown.cars) {
+            if (other === car || other.mode === CarMode.Lifted || other.position.y > wantedEye.y + 1) continue;
+            const far = readNearest(other.position.x - wantedEye.x, other.position.z - wantedEye.z, other.velocity.x - car.velocity.x, other.velocity.z - car.velocity.z);
+            if (far < 6.4) over = Math.max(over, other.position.y + 1.4 + 1.6 * smooth((6.4 - far) / 3.6) - wantedEye.y);
+        }
+    const risen = stepRise(state.rise, over, seconds, isGrounded ? settles * 2 : 5);
+    wantedEye.y += risen;
+    wantedLook.y -= risen * 0.3;
     if (!state.isPlaced) {
         state.eye.copy(wantedEye);
         state.look.copy(wantedLook);
@@ -324,6 +367,8 @@ export function stepChase(camera: PerspectiveCamera, seconds: number) {
     toCar.copy(state.eye).sub(car.position);
     const most = farthestDriven + (farthest - farthestDriven) * Math.max(smooth(state.up), smooth(state.left), isGrounded ? 0 : 1);
     if (toCar.length() > most) state.eye.copy(car.position).add(toCar.setLength(most));
+    //  Out, my truck is seen going from a little way off, and against the sky.
+    if (moment === Moment.Out && toCar.length() < 6.5) state.eye.copy(car.position).add(toCar.setLength(6.5));
     const floor = readHeight(state.eye.x, state.eye.z) + 0.8;
     if (state.eye.y < floor) state.eye.y = floor;
     //  The wind shakes it, and a hit knocks it.
@@ -335,15 +380,19 @@ export function stepChase(camera: PerspectiveCamera, seconds: number) {
     const landed = shown.cars.reduce((most, each) => (each !== car && each.shovedBy === car.seat && each.shovedAge >= 0 ? Math.max(most, 0.28 - each.shovedAge) : most), 0) * 0.9;
     //  Down from the wind, the ground hits back.
     const thud = Math.max(0, 0.34 - car.landedAge) * 1.2;
-    const shake = wind + knock + landed + thud + (state.boosting > 0 ? 0.007 + 0.045 * Math.max(0, 1 - state.boosting / 0.16) : 0);
+    const shake = wind + knock + landed + thud + readBump(car) + readJolt(shown.news.joinedAge === null ? null : shown.news.joinedAge - meetsAt, car.distance) + (state.boosting > 0 ? 0.007 + 0.045 * Math.max(0, 1 - state.boosting / 0.16) : 0);
     const t = shown.clock;
     camera.position.copy(state.eye);
     camera.position.x += Math.sin(t * 31) * shake * 0.6;
     camera.position.y += Math.sin(t * 37 + 1) * shake;
+    if (moment === Moment.Out) state.look.y = Math.max(state.look.y, state.eye.y - 0.15 * Math.hypot(state.look.x - state.eye.x, state.look.z - state.eye.z));
     camera.lookAt(state.look);
     //  Whatever knocks the truck about, the view never whips round after it.
     if (isPlacedBefore) camera.quaternion.copy(faced.rotateTowards(camera.quaternion, whips * seconds));
     faced.copy(camera.quaternion);
+    //  The large card stands on the left: my truck goes over to the right of it.
+    state.room = moment === Moment.Out ? state.room + (1 - state.room) * (1 - Math.exp(-seconds * 5)) : 0;
+    if (state.room > 0 && camera.aspect > 1) camera.rotateY(state.room * Math.atan(0.3 * camera.aspect * Math.tan((camera.fov * Math.PI) / 360)));
     //  In the last metres gusts lean on it, slowly, and off the beat.
     const gust = Math.sin(t * 2.3) * 0.6 + Math.sin(t * 5.1 + 2) * 0.4;
     camera.position.x += gust * dread * 0.13;
@@ -372,17 +421,27 @@ export function stepChase(camera: PerspectiveCamera, seconds: number) {
     }
     //  In the air there is no nose to go by, and it goes home as on the road.
     const forward = isGrounded ? -(car.velocity.x * Math.sin(car.yaw) + car.velocity.z * Math.cos(car.yaw)) : pace;
-    stepLook(myLook, seconds, readIsDriving() && state.line === 0, forward);
+    stepLook(myLook, seconds, readIsDriving() && moment === Moment.None, forward);
     applyLook(camera, car.position, myLook);
-    state.line = shown.isLined ? 1 : Math.max(0, state.line - seconds / 1.5);
-    if (state.line > 0) placeOnLine(camera, smooth(state.line));
+    if (shown.isLined) {
+        footing.camera = camera;
+        aimAtLine(camera, stepPicture(readPicture(shown.cars.length, readShape()), seconds), footing, Math.sin(shown.clock * 0.17));
+    } else picture = undefined;
     //  A tall window sees as much to the sides as it can: a rival beside the
     //  truck stays in the picture, and the truck stands above the bar.
     if (camera.aspect < 1 && !shown.isLined) camera.rotateX(-0.085);
-    if (camera.aspect < 1) camera.fov = (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * 1.45) * 360) / Math.PI;
+    if (camera.aspect < 1 && !shown.isLined) camera.fov = (Math.atan(Math.tan((camera.fov * Math.PI) / 360) * 1.45) * 360) / Math.PI;
     if (!lens && !shown.isLined) keepInView(camera, car.position, Math.max(smooth(state.up / 0.5), smooth(state.watch / 0.4)));
+    if (!shown.isLined) leaveOut(camera, car);
+    //  In a tall window the block is under the trucks.
+    if (camera.aspect >= 1 && shown.isBesideMenu && !shown.isLined) shiftLens(camera, besideMenu);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+}
+
+/** A truck the camera is inside is not drawn: its inside would fill the picture. */
+function leaveOut(camera: PerspectiveCamera, looked: ShownCar) {
+    for (const other of shown.cars) if (other !== looked && isInside(camera.position, other.position, other.yaw)) winnerStage.cleared.add(other.seat);
 }
 
 const inView = new Vector3();
@@ -405,42 +464,71 @@ function keepInView(camera: PerspectiveCamera, truck: Vector3, share: number) {
 
 const lineEye = new Vector3();
 const lineLook = new Vector3();
-const lineTurn = new Quaternion();
-/** Metres of the line that are looked at, at most. */
-const longest = 17;
-const lineView = new Matrix4();
-const up = new Vector3(0, 1, 0);
+/** Half the height of the lobby's view, a metre on. */
+const half = Math.tan((25 * Math.PI) / 180);
+/** The highest that the land may end in the picture, so there is a sky for the tornado. */
+const skyAt = 0.04;
 
-/** The start line's picture: low behind the trucks, all of them in it, and the
- *  storm they wait for standing over them. The left stays free for the words. */
-function placeOnLine(camera: PerspectiveCamera, share: number) {
-    let low = Infinity;
-    let high = -Infinity;
-    let z = 0;
-    for (const { position } of shown.cars) {
-        low = Math.min(low, position.x);
-        high = Math.max(high, position.x);
-        z = Math.max(z, position.z);
-    }
-    //  A long line is seen from where five of it fill the view, mine among
-    //  them: farther back every truck is small and the trees stand before it.
-    const mine = shown.mine?.position.x ?? (low + high) / 2;
-    const most = Math.min(high - low, longest);
-    high = Math.min(high, Math.max(low + most, mine + most / 2));
-    low = high - most;
-    //  The first truck stands right of the words, the last one inside the edge.
-    const wide = high - low;
+let picture: Picture | undefined;
+/** As more friends come the picture goes back and up slowly. */
+function stepPicture(wanted: Picture, seconds: number) {
+    if (!picture) return (picture = { ...wanted });
+    const share = 1 - Math.exp(-seconds * 4);
+    for (const each of ["across", "tall", "low", "steep", "deep", "aside"] as const) picture[each] += (wanted[each] - picture[each]) * share;
+    return picture;
+}
+
+/** The lobby's picture: behind the trucks, mine in the middle, with the tornado they wait for over them. My wheels stand
+ *  right on what the page lays along its foot, so nothing covers a truck.
+ *  @param wheels how far down the page those stand, 0 to 1.
+ *  @param roof how far down it the highest name may end.
+ *  @param sway -1 to 1: where the slow drift of the picture is. */
+export function aimAtLine(camera: PerspectiveCamera, { across, tall, low, steep, deep, aside }: Picture, { wheels, roof }: { wheels: number; roof: number }, sway: number) {
+    //  As near as the width lets it, and in a low picture as near as the height does. Upright there is height enough.
+    //  A page lower than any phone keeps room for a truck, and its names go under the title there.
+    const room = Math.max(0.13, wheels - roof) * 2 * half;
+    const away = Math.max(across / (2 * half * camera.aspect), tall / room);
+    //  No steeper than the names of the last row have room under the roof, nor than leaves a sky for the tornado.
+    const most = Math.min((room - nameLow / (away + deep)) / Math.max(0.01, deep / (away + deep)), (wheels - skyAt) * 2 * half);
+    lineEye.set(sway * 0.12 - aside, 0, lineZ + away + 2.2);
+    const road = readHeight(0, lineZ);
+    lineEye.y = Math.max(readHeight(lineEye.x, lineEye.z) + low, road + away * Math.min(steep, most));
+    //  Turned down until my wheels are as far down the page as asked.
+    const down = Math.atan((lineEye.y - road) / away) - Math.atan((2 * wheels - 1) * half);
+    lineLook.set(lineEye.x, lineEye.y - 10 * Math.tan(down) + sway * 0.04, lineEye.z - 10);
+    camera.position.copy(lineEye);
+    camera.lookAt(lineLook);
+    camera.fov = 50;
+    //  All that shows of my truck, its side too, has its middle in the middle.
+    camera.filmOffset = 0;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    shiftLens(camera, -readAcross(camera, 0).middle);
+    camera.updateProjectionMatrix();
+}
+
+/** The last picture: low before the first three, the storm over them. It drifts a little from side to side, by the same clock on every
+ *  page, for as long as it stands. */
+function placeOnWinner(camera: PerspectiveCamera) {
+    if (!winnerStage.isUp) return false;
+    const { middle, way, age } = winnerStage;
     const isTall = camera.aspect < 1;
-    const back = Math.max(7.4, isTall ? (wide + 3.4) / (1.35 * camera.aspect) : 2 + (wide + 2.6) / 0.76);
-    //  In a squarer window, a tablet's too, that inside is nearer the middle.
-    const aside = Math.max(0, 1.65 - camera.aspect) * 0.5 * back;
-    const drift = Math.sin(shown.clock * 0.17);
-    lineEye.set((isTall ? (low + high) / 2 : high + 1.3 - (back - 2) * 0.69 + aside) + drift * 0.35, 0, z + back);
-    lineEye.y = readHeight(lineEye.x, lineEye.z) + 1.25 + wide * 0.09;
-    //  In a tall window the words stand over the trucks.
-    lineLook.set(lineEye.x - (isTall ? 0 : 0.8), lineEye.y + (isTall ? 2.7 : 1.35 - wide * 0.012) + drift * 0.05, lineEye.z - 10);
-    lineTurn.setFromRotationMatrix(lineView.lookAt(lineEye, lineLook, up));
-    camera.position.lerp(lineEye, share);
-    camera.quaternion.slerp(lineTurn, share);
-    camera.fov += (50 - camera.fov) * share;
+    const far = readEyeAt(camera.aspect, age);
+    const round = way + Math.sin(age * 0.16) * (isTall ? 0.02 : 0.05);
+    const x = middle.x + Math.sin(round) * far;
+    const z = middle.z + Math.cos(round) * far;
+    const ground = readHeight(middle.x, middle.z);
+    camera.position.set(x, Math.max(readHeight(x, z) + 1.2, ground + (isTall ? 2.2 : 1.35)), z);
+    //  Far to the left and near the first: faces and paint read, one side of each truck stays dark, and the winner has the most of it.
+    Object.assign(winnerStage.light, { x: middle.x + Math.sin(way - 0.75) * 6.6, y: ground + 6.4, z: middle.z + Math.cos(way - 0.75) * 6.6 });
+    //  The three stand in the lower half, over the two ways on. In a tall window the storm has the upper one.
+    lineLook.set(middle.x, ground + (isTall ? 4 : 2.35), middle.z);
+    camera.lookAt(lineLook);
+    camera.rotateY(readAside(camera.aspect));
+    camera.fov = winnerLens;
+    camera.near = 0.2;
+    camera.far = 7000;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    return true;
 }

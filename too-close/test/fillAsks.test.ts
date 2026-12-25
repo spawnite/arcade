@@ -3,9 +3,12 @@ import { BackfillRefusal, BackfillRequestedEvent, emitEvent, readControlled, rea
 import { createTestQueue, startTestRoom } from "@spawnite/room/testing";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { game } from "../src/game";
-import { stopsAt } from "../src/round/fill";
+import { loadSeconds, stopsAt } from "../src/round/fill";
 import { quickMatch, readSearch } from "../src/round/quick";
+import { royale } from "../src/royale/numbers";
+import { rounds } from "../src/round/rounds";
 import { findRound, RoundPhase, RoundTrait, StandingTrait, stormSeconds } from "../src/round/roundRecord";
+import { skipTo, trucksOf } from "./royaleRoom";
 
 //  The test queue answers no ask of a room's (#23950). This stands in for the
 //  platform's end of the three calls alone: it keeps the ask, and sends nobody.
@@ -14,7 +17,7 @@ vi.mock("@spawnite/engine/core", async (original) => ({
     ...(await original<typeof import("@spawnite/engine/core")>()),
     readBackfill: () => platform.live,
     requestBackfill: (_: unknown, { seats, expiresInSeconds }: { seats: { count: number }[]; expiresInSeconds: number }) => {
-        platform.live = {};
+        platform.live = { pendingPlayerIds: [] };
         return platform.asks.push({ count: seats[0]!.count, expiresInSeconds });
     },
     cancelAllBackfill: () => {
@@ -25,13 +28,14 @@ vi.mock("@spawnite/engine/core", async (original) => ({
 beforeEach(() => Object.assign(platform, { live: null, asks: [], cancels: 0, refusesCancel: false }));
 
 /** Ada and Bea in a storm out of their lobby's search, before it begins. */
-const openMatch = async () => {
+const openMatch = async (kind: "quick" | "royale" = "quick") => {
     const queue = createTestQueue();
     const lobby = await startTestRoom({ game, queue, kind: "lobby", roomId: requireRoomId("lobby"), privateRoom: { leaderPlayerId: requirePlayerId("Ada") } });
     onTestFinished(() => lobby.close());
-    const storm = await startTestRoom({ game, queue, kind: "quick", matchRoom: true, roomId: requireRoomId("storm") });
+    const storm = await startTestRoom({ game, queue, kind, matchRoom: true, roomId: requireRoomId("storm") });
     onTestFinished(() => storm.close());
     const [ada] = await lobby.joinPages([{ name: "Ada" }, { name: "Bea" }]);
+    if (kind === "royale") await lobby.playUntil(sendCommand(ada!.world, rounds.commands.mode, { isRoyale: true }));
     await lobby.playUntil(sendCommand(ada!.world, quickMatch.commands.search, {}));
     await lobby.play(0.5);
     const [ticket] = await lobby.runAuthoritativeSystem(readSearch);
@@ -72,6 +76,38 @@ it("asks for the free places before the storm begins, again when an ask ends, an
     expect(phaseOf()).toBe(RoundPhase.Over);
     expect([platform.asks.length, platform.cancels]).toEqual([2, 1]);
 }, 60_000);
+
+it("asks for thirty more people round two friends in the battle royale, into its first round and no later", async () => {
+    const { storm, phaseOf } = await openMatch("royale");
+    await storm.play(2);
+    expect(phaseOf()).not.toBe(RoundPhase.Over);
+    expect(platform.asks).toMatchObject([{ count: 30 }]);
+    //  An ask past five minutes is refused for good.
+    expect(platform.asks[0]!.expiresInSeconds).toBeLessThan(300);
+    expect(phaseOf()).toBe(RoundPhase.Warm);
+    //  That one ends while the match still fills, and the next goes out.
+    platform.live = null;
+    await storm.play(0.5);
+    expect(platform.asks).toHaveLength(2);
+    await storm.playUntil(() => phaseOf() === RoundPhase.Storm, { maxSeconds: 75 });
+    await storm.play(1);
+    expect(trucksOf(storm.world).filter(({ isPerson }) => isPerson)).toHaveLength(2);
+    expect(platform.asks).toHaveLength(2);
+    expect(platform.cancels).toBe(0);
+    platform.live = null;
+    await storm.play(1);
+    expect(platform.asks[2]).toMatchObject({ count: 30 });
+    //  Whoever is asked for later than this finds no truck: their page takes that long to come.
+    await skipTo(storm, royale.takesUntil - loadSeconds - 3);
+    await storm.play(1);
+    expect(platform.cancels).toBe(0);
+    await skipTo(storm, royale.takesUntil - loadSeconds);
+    await storm.play(0.5);
+    expect(platform.cancels).toBe(1);
+    platform.live = null;
+    await storm.play(8);
+    expect(platform.asks).toHaveLength(3);
+}, 90_000);
 
 it.each([
     ["asks again a while after a refusal that passes", BackfillRefusal.Unavailable, 3],

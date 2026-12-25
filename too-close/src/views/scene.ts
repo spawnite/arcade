@@ -1,3 +1,4 @@
+import { readPiece } from "./car/pieces";
 import {
     readEach,
     readGameSeconds,
@@ -10,12 +11,18 @@ import { Quaternion, Vector3 } from "three";
 import { CarTrait, drawnCars } from "../car/car";
 import { readStormClock } from "../car/cars";
 import { type Body, halfWide, makeBody, out, partBodies, readDepth } from "../car/bodies";
+import { stepBrakes, type Brakes } from "./car/brakes";
 import { car as carRules, CarMode, liftRadius, placeLifted, slam } from "../car/drive";
 import { score } from "../round/leader";
-import { findRound, Line, readPace, readPaid, RoundPhase, RoundTrait } from "../round/roundRecord";
-import { makeStormMoment, readStorm } from "../storm/path";
+import { findRound, isFilling, isRoyale, Line, readPace, readPaid, RoundPhase, StandingTrait, readRound, readStormEnd, stormSeconds } from "../round/roundRecord";
+import { readWhole } from "../royale/rules";
+import { makeNews, readNews } from "../storm/news";
+import { loneStorm, makeStormMoment, readStorms, type StormMoment, type StormPlan } from "../storm/path";
+import { readGone, readLandRound } from "../car/gone";
 import { readHeight } from "../world/land";
 import { stepContacts } from "./contacts";
+import { readCheer, type Stand, winnerStage } from "./camera/winner";
+import { arrange, readPlace, readPlaceAt, readShape } from "./lineUp";
 
 //  What this frame draws: one clock, the storm at that clock, and every car
 //  carried on from the last word of it to that clock.
@@ -23,15 +30,25 @@ import { stepContacts } from "./contacts";
 export interface ShownCar {
     entity: Entity;
     seat: number;
+    /** The storm it is on, by its place in the round's list. */
+    storm: number;
     name: string;
     paint: number;
     body: number;
+    /** What its driver straps to the roof (car/gear.ts), or nothing. */
+    gear?: string | undefined;
+    /** The sold truck it is drawn as (car/trucks), or nothing: `body` stays the free one. */
+    shell?: string | undefined;
     /** The game second its horn last sounded, and seconds since. */
     honkedAt: number;
     honkAge: number;
     /** Its driver holds it still. */
     isHornHeld: boolean;
     isMine: boolean;
+    /** Its driver's page still loads. */
+    isLoading: boolean;
+    /** Out of the match: its truck is burned, its lamps are dead. */
+    isOut: boolean;
     position: Vector3;
     velocity: Vector3;
     rotation: Quaternion;
@@ -69,6 +86,17 @@ export interface ShownCar {
     contactSeat: number;
     contactSpeed: number;
     contactSide: number;
+    /** Seconds since it last ran into something on the land, the speed that cost it, metres a second, the way it went in,
+     *  and whether that stood: a house or a silo, not a fence or a barn that went. */
+    wallAge: number;
+    wallSpeed: number;
+    wallX: number;
+    wallZ: number;
+    isWall: boolean;
+    /** Whether it is against one now, and its speed a few pictures ago. */
+    isAtWall: boolean;
+    wasX: number;
+    wasZ: number;
     /** How far off its true place it is drawn, so that a blow meets. */
     joinedX: number;
     joinedZ: number;
@@ -98,6 +126,7 @@ export interface ShownCar {
     pitchRate: number;
     rollRate: number;
     lastSpeed: number;
+    brakes: Brakes;
     wheelTurn: number;
     offset: Vector3;
     yawOffset: number;
@@ -134,24 +163,55 @@ export const shown = {
     phaseAge: 0,
     /** Whether the cars wait on the start line, between rounds. */
     isLined: false,
+    /** Whether my page shows the lobby over a match that goes on: its menu has the left of the picture. */
+    isBesideMenu: false,
+    /** The seat that each storm pays the most, in the storms' order, and the one of my own storm. */
+    leaders: [] as number[],
     leader: -1,
     winner: -1,
+    /** The rows every storm of the round is worked out from. */
+    plan: { seed: 1, storms: [loneStorm] } as StormPlan,
+    /** The storm's clock as this round is over. */
+    ends: stormSeconds,
+    /** Which round's land this is, or -1 while it stands whole, that round's own clock, and what trucks broke in it. */
+    landKey: -1,
+    landClock: 0,
+    gone: undefined as ReturnType<typeof readGone>,
+    /** Whether the room plays the battle royale, from its lobby on. */
+    isMatch: false,
+    /** How often in this match the trucks have been given back what they lost. */
+    whole: 0,
+    storms: [] as StormMoment[],
+    /** The storm the car the picture goes with is on, the first before there is one. */
     storm: makeStormMoment(),
+    /** Its place in the list. */
+    on: 0,
+    /** What there is to tell of the storms now. */
+    news: makeNews(),
     cars: [] as ShownCar[],
+    /** The truck the picture goes with: my own, or the one I watch. */
     mine: undefined as ShownCar | undefined,
-    /** The closest car on this page now. */
+    /** My own, or nothing before I have one and once the match took it away. */
+    own: undefined as ShownCar | undefined,
+    /** The sold truck my own wears and is not drawn as yet, for its files and shaders are on their way. */
+    coming: undefined as string | undefined,
+    /** The seat I watch, or -1 while I drive (camera/watch.ts). */
+    watched: -1,
+    /** The closest car to each storm, in the storms' order, and to my own. */
+    closests: [] as (ShownCar | undefined)[],
     closest: undefined as ShownCar | undefined,
 };
 
 /** How far a car's roof instrument stands open: whole on the closest, part of
  *  the way on the two paid behind it, so a place is seen on the car itself. */
 const readOpen = (car: ShownCar, isStorm: boolean) =>
-    !isStorm || car.mode === CarMode.Lifted || car.isTumbling ? 0 : car === shown.closest ? 1 : car.share >= 0.5 ? 0.62 : car.share > 0 ? 0.4 : 0;
+    !isStorm || car.mode === CarMode.Lifted || car.isTumbling ? 0 : shown.closests.includes(car) ? 1 : car.share >= 0.5 ? 0.62 : car.share > 0 ? 0.4 : 0;
 
 /** Who the room says is closest, and the points that run for those it pays. */
 export function stepPoints(seconds: number) {
-    const next = shown.cars.find((car) => car.seat === shown.leader && car.mode !== CarMode.Lifted && !car.isTumbling);
-    shown.closest = next;
+    shown.closests.length = shown.leaders.length;
+    for (const [storm, leader] of shown.leaders.entries()) shown.closests[storm] = shown.cars.find((car) => car.seat === leader && car.mode !== CarMode.Lifted && !car.isTumbling);
+    shown.closest = shown.closests[shown.on];
     const isStorm = shown.phase === RoundPhase.Storm;
     for (const car of shown.cars) {
         car.reading += (readOpen(car, isStorm) - car.reading) * Math.min(1, seconds * 7);
@@ -179,13 +239,22 @@ export const readDread = (car: ShownCar) => {
     return car.mode === CarMode.Ground ? near * near : 0;
 };
 
+/** The sky's one storm while a match fills, and how far off it stands, metres. */
+const gathering: StormPlan = { seed: 1, storms: [loneStorm] };
+const farOff = 6000;
+
 const table = new Map<Entity, ShownCar>();
 let tableOf: World | undefined;
+/** Seconds this page has stood in the lobby: who is there before it is seen there does not drop in. */
+let linedFor = 0;
+/** Metres over its place that a friend's truck comes in. */
+const dropsFrom = 2.6;
 
 function makeShown(entity: Entity): ShownCar {
     return {
         entity,
         seat: 0,
+        storm: 0,
         name: "",
         paint: 0,
         body: 0,
@@ -193,6 +262,8 @@ function makeShown(entity: Entity): ShownCar {
         honkAge: 99,
         isHornHeld: false,
         isMine: false,
+        isLoading: false,
+        isOut: false,
         position: new Vector3(),
         velocity: new Vector3(),
         rotation: new Quaternion(),
@@ -218,6 +289,14 @@ function makeShown(entity: Entity): ShownCar {
         struckAge: 9,
         struckSide: 1,
         contactAge: 99,
+        wallAge: 99,
+        wallSpeed: 0,
+        wallX: 0,
+        wallZ: 0,
+        isWall: false,
+        isAtWall: false,
+        wasX: 0,
+        wasZ: 0,
         contactSeat: -1,
         contactSpeed: 0,
         contactSide: 0,
@@ -240,6 +319,7 @@ function makeShown(entity: Entity): ShownCar {
         pitchRate: 0,
         rollRate: 0,
         lastSpeed: 0,
+        brakes: { slowing: 0, isBraking: false, held: 0 },
         wheelTurn: 0,
         offset: new Vector3(),
         yawOffset: 0,
@@ -287,26 +367,52 @@ export function stepShown(world: World, delta: number) {
     if (Math.abs(behind) > 0.25) shown.clock = target;
     else shown.clock += behind * Math.min(1, seconds * 4);
     const now = shown.clock;
-    const round = findRound(world)?.get(RoundTrait);
-    shown.stormClock = readStormClock(round, now);
+    const round = readRound(findRound(world));
+    //  On the last picture the storm stays where the match ended, for every page alike: it turns and burns there.
+    shown.stormClock = Math.min(readStormClock(round, now), winnerStage.isUp ? winnerStage.until : Infinity);
     if (round) {
         shown.seed = round.seed;
         shown.phase = round.phase;
         shown.isLined = round.line !== Line.Off;
         shown.phaseAge = now - round.phaseAt;
-        shown.leader = round.leader;
         shown.winner = round.winner;
     }
-    const paid = round ? readPaid(round) : [];
+    linedFor = shown.isLined ? linedFor + seconds : 0;
     const clock = Math.max(0, shown.stormClock);
-    readStorm(shown.seed, clock, shown.storm);
+    shown.isMatch = isRoyale(round);
+    shown.whole = shown.isMatch ? readWhole(shown.stormClock) : 0;
+    if (round) {
+        shown.plan = round;
+        shown.ends = readStormEnd(round);
+        const land = readLandRound(round, now);
+        shown.landKey = land?.key ?? -1;
+        shown.landClock = land?.clock ?? 0;
+        shown.gone = land && readGone(world, land.key);
+    }
+    //  While a match fills the sky gathers and no storm is there: the one the picture needs stands past every horizon.
+    if (isFilling(round)) shown.plan = gathering;
+    readStorms(shown.plan, clock, shown.storms);
+    if (isFilling(round)) Object.assign(shown.storms[0]!, { isUp: false, x: farOff, z: farOff, vx: 0, vz: 0, leanX: 0, leanZ: 0 });
     const player = readLocalPlayer(world);
     const [mine] = player ? readControlled(world, player, CarTrait) : [];
+    const rides = shown.watched < 0 ? mine : world.query(drawnCars).find((entity) => entity.get(StandingTrait)!.seat === shown.watched);
+    const on = rides?.get(StandingTrait)?.storm ?? 0;
+    shown.on = on < shown.storms.length ? on : 0;
+    shown.storm = shown.storms[shown.on]!;
+    readNews(shown.plan, shown.storms, clock, shown.news);
+    shown.leaders.length = shown.storms.length;
+    if (round) for (let storm = 0; storm < shown.storms.length; storm++) shown.leaders[storm] = readPaid(round, storm)[0] ?? -1;
+    shown.leader = shown.leaders[shown.on] ?? -1;
     shown.cars.length = 0;
-    shown.mine = undefined;
+    shown.mine = shown.own = undefined;
     //  Another room's cars go by the same names.
-    if (world !== tableOf) table.clear();
+    if (world !== tableOf) {
+        table.clear();
+        arrange([], undefined);
+    }
     tableOf = world;
+    const shape = readShape();
+    if (shown.isLined) arrange([...world.query(drawnCars)].sort((a, b) => a.get(StandingTrait)!.seat - b.get(StandingTrait)!.seat), mine);
     readEach(world, drawnCars, ([car, standing, horn], entity) => {
         let view = table.get(entity);
         if (!view) {
@@ -319,16 +425,22 @@ export function stepShown(world: World, delta: number) {
         view.position.z -= view.joinedZ;
         view.joinedX = view.joinedZ = 0;
         view.seat = standing.seat;
+        view.storm = standing.storm;
         view.name = standing.name;
         view.paint = standing.paint;
         view.body = standing.body;
+        view.gear = readPiece(standing.look);
+        view.shell = standing.shell || undefined;
         view.honkedAt = horn.honkedAt;
         view.honkAge = now - horn.honkedAt;
         view.isHornHeld = horn.hornOffAt < horn.honkedAt;
         view.told = standing.points;
-        view.share = score.shares[paid.indexOf(standing.seat)] ?? 0;
+        view.share = (round && score.shares[readPaid(round, standing.storm).indexOf(standing.seat)]) ?? 0;
         view.throws = standing.throws;
         view.isMine = entity === mine;
+        const isRidden = entity === rides;
+        view.isLoading = standing.isLoading && !view.isMine;
+        view.isOut = standing.isOut;
         const age = Math.min(0.45, Math.max(-0.05, now - car.at));
         const wasMode = view.mode;
         const wasTumbling = view.isTumbling;
@@ -354,13 +466,17 @@ export function stepShown(world: World, delta: number) {
         view.yawRate = car.yawRate;
         let yaw = car.yaw + car.yawRate * age;
         if (car.mode === CarMode.Lifted) {
-            placeLifted(car, view.modeAge, shown.seed, clock, wanted);
+            placeLifted(car, view.modeAge, shown.plan, clock, wanted);
         } else {
             const mid = car.yawRate * age * 0.5;
             const c = Math.cos(mid);
             const s = Math.sin(mid);
             const { x, z } = car.velocity;
             wanted.copy(car.position);
+            if (shown.isLined) {
+                const { x, z } = readPlaceAt(readPlace(entity), shape);
+                wanted.set(x, wanted.y - readHeight(wanted.x, wanted.z) + readHeight(x, z), z);
+            }
             wanted.x += (x * c + z * s) * age;
             wanted.z += (z * c - x * s) * age;
             //  A lunge the last word came too early to hold.
@@ -402,6 +518,11 @@ export function stepShown(world: World, delta: number) {
             view.offset.set(0, 0, 0);
             view.yawOffset = 0;
             view.isFresh = false;
+            //  A friend who comes into my lobby drops into the empty place.
+            if (shown.isLined && linedFor > 1 && !view.isMine) {
+                view.offset.y = view.above = dropsFrom;
+                view.falling = 0;
+            }
         } else {
             forward.copy(view.velocity).multiplyScalar(seconds);
             const jumpX = view.position.x + forward.x - wanted.x;
@@ -410,7 +531,7 @@ export function stepShown(world: World, delta: number) {
             //  A blow is heard of late: its two cars are not hurried to where
             //  they are by now, or the blow would be a jump.
             const isInBlow = Math.min(view.blowAge, view.struckAge) < 0.6;
-            const ease = Math.exp(-seconds * (isInBlow ? (view.isMine ? 7 : 2.4) : view.isMine ? 16 : 7));
+            const ease = Math.exp(-seconds * (isInBlow ? (isRidden ? 7 : 2.4) : isRidden ? 16 : 7));
             const gap = Math.hypot(jumpX, jumpZ);
             const keep = gap > strays * 4 ? 0 : gap > strays ? ease : Math.max(ease, 1 - (rights * seconds) / Math.max(gap, 0.001));
             view.offset.set(jumpX * keep, 0, jumpZ * keep);
@@ -419,7 +540,7 @@ export function stepShown(world: World, delta: number) {
                 turnRound(view.yaw + car.yawRate * seconds - yaw) *
                 //  Down from the wind it slews round to its new way, slowly
                 //  enough to be seen sliding.
-                Math.exp(-seconds * (view.isComingDown || view.landedAge < 1.3 ? 3.4 : view.isMine ? 20 : 9));
+                Math.exp(-seconds * (view.isComingDown || view.landedAge < 1.3 ? 3.4 : isRidden ? 20 : 9));
         }
         view.wasAt.copy(wanted);
         view.position.copy(wanted).add(view.offset);
@@ -434,19 +555,45 @@ export function stepShown(world: World, delta: number) {
             view.isComingDown = false;
             view.landedAge = 0;
         }
-        const dx = view.position.x - shown.storm.x;
-        const dz = view.position.z - shown.storm.z;
+        const near = shown.storms[standing.storm] ?? shown.storm;
+        const dx = view.position.x - near.x;
+        const dz = view.position.z - near.z;
         view.distance = Math.sqrt(dx * dx + dz * dz);
         shown.cars.push(view);
-        if (view.isMine) shown.mine = view;
+        if (isRidden) shown.mine = view;
+        if (view.isMine) shown.own = view;
     });
     for (const [entity, view] of table)
         if (view.seenFrame !== shown.frame) table.delete(entity);
     stepContacts(shown.cars, seconds);
     joinBlows(seconds);
     partCars(shown.cars, seconds);
+    for (const view of shown.cars) {
+        const stand = winnerStage.stands.get(view.seat);
+        if (stand) putOnStage(view, stand, seconds, readCheer([...winnerStage.stands.keys()].indexOf(view.seat) + 1, winnerStage.age));
+    }
     stepPoints(seconds);
     if (import.meta.env?.DEV) stageDev();
+}
+
+const parked = { tumbleTurns: 0, flightSeconds: 0, liftAngle: 0, rolls: 0 };
+/** A truck of the last picture, on this page alone: it stands in its place on its wheels, wherever its own went. */
+export function putOnStage(view: ShownCar, { x, z, yaw }: Stand, seconds: number, { up: rises, nose, isLit }: ReturnType<typeof readCheer>) {
+    view.position.set(x, readHeight(x, z), z);
+    view.velocity.set(0, 0, 0);
+    view.offset.set(0, 0, 0);
+    view.mode = CarMode.Ground;
+    Object.assign(view, { yaw, yawRate: 0, yawOffset: 0, steer: 0, speed: 0, lastSpeed: 0, slide: 0, pitchRate: 0, rollRate: 0, above: 0, falling: 0, rising: 0, climb: 0, loose: 0, joinedX: 0, joinedZ: 0 });
+    Object.assign(view, { isTumbling: false, isRolling: false, isBoosting: false, isDrifting: false, isComingDown: false, isAtWall: false });
+    Object.assign(view, { slamAge: 99, shovedAge: 99, blowAge: 99, struckAge: 99, contactAge: 99, wallAge: 99, modeAge: 99, landedAge: 99, carriedAge: 99, distance: Math.hypot(x - shown.storm.x, z - shown.storm.z) });
+    const [ahead, side] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const readRise = (alongX: number, alongZ: number, half: number) => Math.atan2(readHeight(x + alongX * half, z + alongZ * half) - readHeight(x - alongX * half, z - alongZ * half), half * 2);
+    view.pitch = readRise(ahead, side, 1.5) + nose;
+    view.roll = readRise(-side, ahead, 0.9);
+    poseBody(view, parked, seconds);
+    view.position.y += rises;
+    view.isHornHeld = false;
+    view.honkAge = isLit ? 0 : 99;
 }
 
 /** The fastest a car is moved, m/s, beside its own way: to where late news puts
@@ -514,7 +661,7 @@ function joinBlows(seconds: number) {
         let near: ShownCar | undefined;
         let nearest = 5.2;
         for (const car of shown.cars) {
-            if (car === by || car.mode !== CarMode.Ground) continue;
+            if (car === by || car.mode !== CarMode.Ground || car.isOut !== by.isOut) continue;
             readWayTo(by, car, 0);
             const far = Math.hypot(way.across, way.along);
             if (way.side !== by.slamSide || Math.abs(way.along) > 4 || far > nearest) continue;
@@ -554,8 +701,8 @@ const asBody = ({ position, yaw }: ShownCar) => ({ x: position.x, z: position.z,
  *  they do: what is left between them is closed, by half from either side. */
 function meet(by: ShownCar, hit: ShownCar) {
     let left = meets;
-    //  The camera rides on the player's own car, so that one gives less.
-    const share = by.isMine ? 0.25 : hit.isMine ? 0.75 : 0.5;
+    //  The camera rides on one of them, so that one gives less.
+    const share = by === shown.mine ? 0.25 : hit === shown.mine ? 0.75 : 0.5;
     for (let each = 0; each < 3 && left > 0; each++) {
         const gap = Math.min(left, -readDepth(asBody(by), asBody(hit)));
         if (gap <= 0) return;
@@ -578,7 +725,7 @@ const bodies: Body[] = [];
 
 /** Rivals are drawn a moment late, so two can be drawn in one place that the
  *  room keeps apart. They are drawn side by side, as the driving parts them,
- *  and the player's own car stays where it is. */
+ *  and the car the picture goes with stays where it is. */
 export function partCars(cars: readonly ShownCar[], seconds: number) {
     for (const [index, car] of cars.entries()) {
         const body = (bodies[index] ??= makeBody());
@@ -590,7 +737,8 @@ export function partCars(cars: readonly ShownCar[], seconds: number) {
         body.vz = car.velocity.z;
         body.yaw = car.yaw;
         body.mode = car.mode;
-        body.gives = car.isMine ? 0 : 1;
+        body.gives = car === (shown.mine ?? shown.own) ? 0 : 1;
+        body.isGhost = car.isOut;
     }
     partBodies(bodies, cars.length, seconds, 9);
     for (const [index, car] of cars.entries()) {
@@ -640,6 +788,7 @@ function poseBody(
     view.speed = view.velocity.x * forward.x + view.velocity.z * forward.z;
     view.slide = view.velocity.x * right.x + view.velocity.z * right.z;
     const pull = (view.speed - view.lastSpeed) / Math.max(seconds, 0.004);
+    stepBrakes(view.brakes, view.lastSpeed, view.speed, view.mode === CarMode.Ground && Math.min(view.blowAge, view.struckAge) > 0.6, seconds);
     view.lastSpeed = view.speed;
     view.wheelTurn += (view.speed * seconds) / 0.4;
     let pitch = 0;
@@ -741,12 +890,24 @@ if (import.meta.env?.DEV && typeof window !== "undefined")
  *  metres across and along, and the way each points. */
 function stageDev() {
     const places = typeof window === "undefined" ? undefined : (window as unknown as { stageDev?: number[][] }).stageDev;
-    places?.forEach(([x = 0, z = 0, yaw = 0, roll = 0, body, paint], index) => {
+    places?.forEach(([x = 0, z = 0, yaw = 0, roll = 0, body, paint, high, leads], index) => {
         const car = shown.cars[index];
         if (!car) return;
         car.position.set(x, readHeight(x, z), z);
         car.rotation.setFromAxisAngle(up, yaw).multiply(turnB.setFromAxisAngle(zAxis, roll));
+        //  The lens and the gauge go by these.
+        car.yaw = yaw;
+        car.distance = Math.hypot(x - shown.storm.x, z - shown.storm.z);
+        car.above = high ?? 0;
         if (body !== undefined) car.body = body;
         if (paint !== undefined) car.paint = paint;
+        //  As the closest one shows it: its instrument up.
+        if (leads) car.reading = 1;
+        //  Thrown, for as long as it is held `high`: let go, it falls and breaks.
+        if (high) {
+            car.position.y += high;
+            car.isTumbling = true;
+            car.mode = CarMode.Air;
+        }
     });
 }

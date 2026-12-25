@@ -1,6 +1,6 @@
 import { findEntityWorld, readGameSeconds, readInput, readTickIndex, readWorldTick } from "@spawnite/engine/core";
 import { driving } from "../../car/inputs";
-import { RoundPhase } from "../../round/roundRecord";
+import { canDriveIn } from "../../round/roundRecord";
 import { readHeight } from "../../world/land";
 import { readUnder } from "../effects/soil";
 import { hear, type ChaseNote } from "../events";
@@ -13,7 +13,7 @@ import { stormUniforms } from "../storm/atmosphere";
 export const columns = [
     "seat", "isMine", "yaw", "steer", "speed", "slide", "mode", "isTumbling", "isRolling",
     "isBoosting", "isDrifting", "boost", "slamAge", "slamSide", "shovedBy", "blowAge",
-    "struckAge", "contactAge", "contactSeat", "contactSpeed", "contactSide", "share",
+    "struckAge", "contactAge", "contactSeat", "contactSpeed", "contactSide", "wallAge", "wallSpeed", "isWall", "share",
     "distance", "landedAge", "above", "falling", "isComingDown", "paint", "honkedAt", "isHornHeld",
 ] as const satisfies readonly (keyof ShownCar)[];
 
@@ -29,7 +29,7 @@ function readDriver(mine: ShownCar) {
     const { x, z } = mine.position;
     const { isPaved, green, wet } = readUnder(x, z);
     return {
-        throttle: shown.phase === RoundPhase.Storm ? readInput(mine.entity, driving.inputs.throttle) : 0,
+        throttle: canDriveIn(shown.phase) ? readInput(mine.entity, driving.inputs.throttle) : 0,
         height: readHeight(x, z),
         ground: { isPaved, green, wet },
     };
@@ -53,6 +53,7 @@ function readPicture(notes: Note[], audio?: number) {
         step: world && readTickIndex(readWorldTick(world)),
         seconds: world ? readGameSeconds(world) : clock,
         storm: [storm.x, storm.z],
+        news: shown.news.storms.length > 1 ? structuredClone(shown.news) : undefined,
         right: right && [right[0], right[2]],
         flash: [x, y, z],
         driver: mine && readDriver(mine),

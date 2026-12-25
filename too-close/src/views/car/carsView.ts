@@ -8,9 +8,12 @@ import {
     MeshBasicNodeMaterial,
     PlaneGeometry,
     Quaternion,
+    Line3,
     Vector3,
     Vector4,
+    type BufferGeometry,
     type InstancedBufferGeometry,
+    type Mesh,
     type NodeMaterial,
 } from "three/webgpu";
 import {
@@ -40,13 +43,16 @@ import { makeBoosts, readBoost, stepBoost } from "../effects/boost";
 import { gouges } from "../effects/gouge";
 import { grains } from "../effects/grind";
 import { skids } from "../effects/skid";
-import { setSoilShare, soil } from "../effects/soil";
+import { holdLoose, setSoilShare, soil } from "../effects/soil";
+import { takenFor } from "../camera/moment";
+import { winnerStage } from "../camera/winner";
 import { shown, type ShownCar } from "../scene";
 import { stormUniforms } from "../storm/atmosphere";
 import { axleFront, axleRear, instrumentFoot, tireRadius, tireShaped, wheelTrack } from "./carShape";
-import { carRow, cornerGoes, lampGoes, most, Row, sideGoes } from "./carData";
+import { carRow, cornerGoes, lampGoes, most, nameCells, nameless, numbered, packMarks, readSeen, Row, sideGoes } from "./carData";
 import { makeBatch, type Batch } from "./carBatch";
 import { askEarly, loadGrime, loadModel, loadPlain, loadSheet } from "./carModel";
+import { cutLoose, gearOf, hasBit, isDriven, loadGear, makeBareGear, makeGear, makeLoose, makeLooseSkin, mountOf, paceOf, sizeOf, type BitOf, type GearName } from "./gear";
 import { makeGlass, makeParts, makeSkin, makeWheel, neckNode, type Fit } from "./carSkin";
 import { makeBareCar, shapeBare } from "./bareCar";
 import { is as part } from "./bareJoin";
@@ -54,10 +60,20 @@ import { startJob } from "../load/jobs";
 import { makeLampGlow } from "./lampGlow";
 import { stepMirror } from "./mirror";
 import { fitName } from "./fitName";
+import { makeCasts } from "./casts";
+import { leaves, mayRest, springs } from "./farCars";
 import { makeFooting } from "./footing";
+import { isSold, readShell, soldTrucks, type TruckName } from "./trucks";
+import { forgetDrawn, isDrawn, tellDrawn } from "./drawn";
+import { makeAsks } from "./trucks/asks";
+import { makeWhole } from "./trucks/whole";
+import type { SoldTruck, Swing } from "./trucks/kind";
+import { afterShown } from "../load/shown";
 import { paints, readPaint } from "./paints";
+import { worn } from "./pieces";
 import { makeRide, placeWheel, standCar, touch, type Ride } from "./ride";
-import { isWarming } from "../warm";
+import { hasPictures, isWarming } from "../warm";
+import { isInSunBox, sunWay } from "../sunBox";
 import { often } from "../effects/send";
 
 const paintColors = paints.map((paint) => new Color(paint));
@@ -81,13 +97,13 @@ const readCut = /*@__PURE__*/ Fn(() => {
     //  The grain moves every picture, so the eye sees glass and not dots.
     const moved = screenCoordinate.xy.add(floor(stormUniforms.seconds.mul(60)).mod(64).mul(5.588238));
     const grain = fract(float(52.9829189).mul(fract(dot(moved, vec2(0.06711056, 0.00583715)))));
-    return grain.greaterThanEqual(share.mul(0.78));
+    return grain.greaterThanEqual(max(share, readSeen(Row.Boost).w).mul(0.78));
 });
 
 /** How far from the lens a car's body has all its parts, its cabin is drawn, its shadow falls, and its
  *  wheels have their lugs, and the share of what it throws up that flies. */
 const levels = {
-    film: { close: 90, cabin: 220, shadow: Infinity, wheel: Infinity, soil: 1 },
+    film: { close: Infinity, cabin: Infinity, shadow: Infinity, wheel: Infinity, soil: 1 },
     whole: { close: 14, cabin: 45, shadow: Infinity, wheel: Infinity, soil: 1 },
     plain: { close: 14, cabin: 20, shadow: 30, wheel: 25, soil: 0.5 },
     //  Of shapes of its own, with a tenth of the triangles (tools/plainCars.mjs).
@@ -104,6 +120,19 @@ function isBetween(far: Vector3) {
     const along = far.dot(middle);
     if (along < -3 || along > w - 1.5) return false;
     return far.lengthSq() - along * along < ((Math.max(0, along + 2.5) / Math.max(w, 1)) * 1.5 + 2.1) ** 2;
+}
+
+/** Metres from a truck that is in at which one that is out thins, and at which it is as thin as it gets. */
+const ghosts = { from: 9, whole: 4.5 };
+const between = new Line3();
+/** How much of a ghost a truck is: one that is out of a match goes through all who are in, so it shows it beside them.
+ *  Those who go out with me all fly to one funnel, close together: there they thin out before my truck and beside it. */
+export function readGhost(car: ShownCar, cars: readonly ShownCar[], mine?: ShownCar, eye?: Vector3) {
+    if (!car.isOut) return 0;
+    let near = ghosts.from;
+    for (const other of cars) if (!other.isOut) near = Math.min(near, other.position.distanceTo(car.position));
+    if (mine?.isOut && eye && car !== mine) near = Math.min(near, between.set(eye, mine.position).closestPointToPoint(car.position, true, middle).distanceTo(car.position));
+    return Math.min(1, (ghosts.from - near) / (ghosts.from - ghosts.whole));
 }
 
 const numbersWorn = ["17", "4", "88", "31", "9", "52", "66", "23", "71", "5", "40", "12"];
@@ -130,6 +159,8 @@ function readNumbers() {
 }
 
 const signs = ["NO BRAKES", "SOLD AS IS", "STILL RUNS", "MIND THE HAIL", "FRESH EGGS", "HAY FOR SALE", "WASH ME", "NOT INSURED"];
+/** Metres to a truck whose name can be read. */
+const readable = 45;
 /** Words on the skin, two to a row: painted signs in the first four rows,
  *  the drivers' names under them. Red is ink, green the plate behind it.
  *  Bare, the numbers stand over them, so that one sheet holds all that is written. */
@@ -137,13 +168,15 @@ function makeWords(isBare: boolean) {
     const canvas = document.createElement("canvas");
     const from = isBare ? 768 : 0;
     canvas.width = 1024;
-    canvas.height = from + 1280;
+    const names = isBare ? 12 : nameCells.names;
+    canvas.height = from + ((nameCells.signs + names) / 2) * 128;
     const pen = canvas.getContext("2d");
     if (isBare) drawNumbers(pen);
     const made = new CanvasTexture(canvas);
     made.flipY = !isBare;
     made.anisotropy = 8;
-    const worn: string[] = [];
+    const worn = Array.from({ length: names }, () => ({ name: "", by: -1, seenAt: 0 }));
+    let picture = 0;
     const write = (cell: number, words: string, isPlate: boolean) => {
         if (!pen) return;
         const x = (cell % 2) * 512;
@@ -165,12 +198,25 @@ function makeWords(isBare: boolean) {
     signs.forEach((words, index) => write(index, words, true));
     return {
         texture: made,
-        /** The name the car in this paint wears. */
-        name(slot: number, name: string) {
-            if (worn[slot] === name) return;
-            worn[slot] = name;
-            write(8 + slot, name.toUpperCase(), false);
-            made.needsUpdate = true;
+        begin() {
+            picture++;
+        },
+        /** Where the name of a truck is written, the nearest asked for first: a place it keeps until a truck that is
+         *  near enough to read has none. Sending the sheet costs a millisecond, so a far one never takes a place. */
+        name(truck: number, paint: number, name: string, far: number) {
+            let at = worn.findIndex(({ by }) => by === truck);
+            if (at < 0) at = worn[paint]?.by === -1 ? paint : worn.findIndex(({ by }) => by === -1);
+            if (at < 0 && far < readable) at = worn.findIndex(({ seenAt }) => seenAt < picture - 1);
+            const place = worn[at];
+            if (!place) return nameless;
+            place.by = truck;
+            if (far < readable) place.seenAt = picture;
+            if (place.name !== name) {
+                place.name = name;
+                write(nameCells.signs + at, name.toUpperCase(), false);
+                made.needsUpdate = true;
+            }
+            return at;
         },
     };
 }
@@ -194,10 +240,24 @@ const bodies = {
         fit: { number: [-0.08, 0.86, 0.42], gate: [0, 0], plate: 0.852, out: [1.57, 9], name: [1.395, 0.4], wipers: { front: [[-0.5, 1.05, 0.4], [0.1, 1.05, 0.4]], rear: [0, 1.08, 0.34] } } as Fit,
     },
 };
-type BodyName = keyof typeof bodies;
+type FreeName = keyof typeof bodies;
+type BodyName = FreeName | TruckName;
 const wheel = new URL("./model/wheel.bin", import.meta.url).href;
 askEarly([...Object.values(bodies).map(({ model }) => model), wheel]);
-const readWorn = (car: ShownCar): BodyName => readBodyItem(car.body).model;
+/** The sold trucks that stand whole in the scene that shows (`trucks/whole.ts`). Each level's scene has its own. */
+let standing: ReadonlySet<TruckName> = new Set();
+/** The sold truck a car is drawn as. Until all of it can be drawn it is the free one. */
+const readSold = (car: ShownCar) => {
+    const shell = readShell(car);
+    return shell && standing.has(shell) ? shell : undefined;
+};
+export const readTruck = (car: ShownCar) => {
+    const sold = readSold(car);
+    return sold && soldTrucks[sold];
+};
+const readWorn = (car: ShownCar): BodyName => readSold(car) ?? readBodyItem(car.body).model;
+/** What stands on its roof: nothing on a sold truck with a top of its own. */
+const readRoof = (car: ShownCar) => (readTruck(car)?.top ? undefined : gearOf(car));
 /** Where each body's instrument stands, once its file is in. */
 const feet: Partial<Record<BodyName, readonly [number, number, number]>> = {};
 
@@ -241,8 +301,16 @@ interface Wear {
     doorSide: number;
     isPaneOut: boolean;
     isBare: boolean;
+    /** Whether the duck or the cushion of what it wears is off. */
+    isBitOff: boolean;
     ride: Ride;
     drawn: Matrix4;
+    /** Seconds since it was last worked out whole, the row it was written to, and where it stood (farCars.ts). */
+    rested: number;
+    slot: number;
+    /** The picture it was last drawn or carried on in. */
+    picture: number;
+    stood: Vector3;
     ground: number;
     groundRate: number;
     look: number;
@@ -257,6 +325,8 @@ interface Wear {
     paceWas: number;
     /** The instrument: open, its spring, the cups' turn, the head's aim. */
     open: number;
+    /** How far the truck of one who is out has burned, 0 to 1. */
+    burned: number;
     openRate: number;
     cups: number;
     headTurn: number;
@@ -265,15 +335,54 @@ interface Wear {
     seed: number;
     paint: number;
     body: number;
+    /** The sold truck its driver chose, whether its files are in or not, and what its own parts swing by. */
+    shell: TruckName | undefined;
+    /** The body it was drawn with last. */
+    drawnAs: BodyName | undefined;
+    swing: Swing;
+    /** How many parts of its top came off one by one, and the game second it left the ground. */
+    shed: number;
+    leftAt: number;
+    /** How often in this match it was made whole. */
+    whole: number;
 }
+/** Metres from the lens to which the life on a sold truck is seen. */
+const stirsFor = 45;
 /** Metres a truck just chosen drops onto its springs. */
 const setDown = 0.2;
 /** Seconds a tapped horn sounds, its lamps with it. */
 const honks = 0.4;
-const makeWear = (mud: number): Wear => ({ front: 0, rear: 0, left: 0, right: 0, hangFront: 0, hangRear: 0, corners: [0, 0, 0, 0], rubbed: 0, rubbedBy: 0, load: 0, loadRate: 0, loadTo: 0, bentAge: 99, bent: 0, mud, shovedAge: 99, slamAge: 99, mode: 0, isFalling: false, heave: 0, heaveRate: 0, hop: 0, hopRate: 0, sway: 0, swayRate: 0, nod: 0, nodRate: 0, door: 0, doorRate: 0, doorSide: 0, isPaneOut: false, isBare: false, ride: makeRide(), drawn: new Matrix4(), ground: 0, groundRate: 0, look: 0, lean: 0, leanRate: 0, pitch: 0, pitchRate: 0, brace: 0, minds: 0, paceWas: 0, open: 0, openRate: 0, cups: 0, headTurn: 0, headTip: 0, foot: instrumentFoot, seed: 0, paint: 0, body: 0 });
+/** Seconds in which the paint of a truck that went out turns to soot, and what is left of it: its driver knows it until the picture leaves it. */
+const burnsFor = takenFor;
+const soot = new Color(0.02, 0.017, 0.015);
+const sooted = new Color();
+
+export const makeWear = (mud: number): Wear => ({ front: 0, rear: 0, left: 0, right: 0, hangFront: 0, hangRear: 0, corners: [0, 0, 0, 0], rubbed: 0, rubbedBy: 0, load: 0, loadRate: 0, loadTo: 0, bentAge: 99, bent: 0, mud, shovedAge: 99, slamAge: 99, mode: 0, isFalling: false, heave: 0, heaveRate: 0, hop: 0, hopRate: 0, sway: 0, swayRate: 0, nod: 0, nodRate: 0, door: 0, doorRate: 0, doorSide: 0, isPaneOut: false, isBare: false, isBitOff: false, ride: makeRide(), drawn: new Matrix4(), rested: 0, slot: -1, picture: -1, stood: new Vector3(), ground: 0, groundRate: 0, look: 0, lean: 0, leanRate: 0, pitch: 0, pitchRate: 0, brace: 0, minds: 0, paceWas: 0, open: 0, burned: 0, openRate: 0, cups: 0, headTurn: 0, headTip: 0, foot: instrumentFoot, seed: 0, paint: 0, body: 0, shell: undefined, drawnAs: undefined, swing: [0, 0, 0, 0], shed: 0, leftAt: 0, whole: 0 });
 const kept = new Map<unknown, Wear>();
+/** The trucks that were given back in this picture what they had lost: a puff goes up over each (effects/carEffects.ts). */
+export const mended: ShownCar[] = [];
+const hasLost = (wear: Wear) =>
+    wear.isBare || wear.isBitOff || wear.isPaneOut || wear.shed > 0 || Math.max(wear.left, wear.right) >= sideGoes.trim || wear.hangFront !== 0 || wear.hangRear !== 0 || wear.corners.some((bent) => bent >= lampGoes);
+/** Makes a truck whole, on this page alone: at a cut of the match. */
+function mend(wear: Wear) {
+    wear.front = wear.rear = wear.left = wear.right = wear.hangFront = wear.hangRear = wear.rubbed = 0;
+    wear.corners.fill(0);
+    wear.load = wear.loadRate = wear.loadTo = wear.door = wear.doorRate = wear.doorSide = wear.burned = wear.shed = 0;
+    wear.isPaneOut = wear.isBare = wear.isBitOff = false;
+}
+/** How far a side and a corner stay bent on the last picture: a little more, and the trim or the lamp there is gone. */
+const [keepsSide, keepsCorner] = [sideGoes.trim - 0.01, lampGoes - 0.01];
+/** Holds a truck of the last picture together, on this page alone: its dents and its dirt stay, and nothing burns, hangs off or is missing. */
+function holdTogether(wear: Wear) {
+    for (const side of ["front", "rear", "left", "right"] as const) wear[side] = Math.min(wear[side], keepsSide);
+    for (const corner of [0, 1, 2, 3] as const) wear.corners[corner] = Math.min(wear.corners[corner], keepsCorner);
+    wear.hangFront = wear.hangRear = 0;
+    wear.load = wear.loadRate = wear.loadTo = wear.door = wear.doorRate = wear.doorSide = wear.burned = wear.shed = 0;
+    wear.isPaneOut = wear.isBare = wear.isBitOff = false;
+    wear.mud = Math.min(wear.mud, 0.5);
+}
 if (import.meta.env?.DEV && typeof window !== "undefined")
-    (window as unknown as { drawnY: unknown }).drawnY = (entity: Parameters<typeof kept.get>[0]) => kept.get(entity)?.drawn.elements[13];
+    Object.assign(window, { drawnY: (entity: Parameters<typeof kept.get>[0]) => kept.get(entity)?.drawn.elements[13], wearDev: (entity: Parameters<typeof kept.get>[0]) => kept.get(entity), landDev: readHeight });
 
 /** What a blow takes off one side of a car, -1 its left: the mirror and the
  *  door's rubbing strip, and a pane with a harder one. The shaders fold away
@@ -338,8 +447,22 @@ export interface Knock {
     hard: number;
     /** Whether its luggage flew off here, and which body it was on. */
     lost: BodyName | undefined;
+    /** What its driver had strapped on, which goes with it, and whether its loose part was still there. */
+    gear: GearName | undefined;
+    hasBit: boolean;
+    /** How many parts of a sold truck's top were off already. */
+    shed: number;
 }
 export const knocks: Knock[] = [];
+
+/** The duck or the cushion off a roof that a blow shook, once a round. */
+export function shakeOff(car: ShownCar): BitOf | undefined {
+    const wear = kept.get(car.entity);
+    const gear = readRoof(car);
+    if (!wear || wear.isBare || wear.isBitOff || !hasBit(gear)) return undefined;
+    wear.isBitOff = true;
+    return gear;
+}
 
 /** It is down: the springs take it, and a fall from the funnel breaks it. */
 function comeDown(car: ShownCar, wear: Wear, isFall: boolean) {
@@ -349,7 +472,7 @@ function comeDown(car: ShownCar, wear: Wear, isFall: boolean) {
     wear.swayRate += (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 1.6) * hard;
     wear.nodRate += (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random()) * hard;
     const isLoaded = isFall && !wear.isBare;
-    knocks.push({ car, x: touch.x, y: touch.y, z: touch.z, hard: isFall ? 1 : 0.3, lost: isLoaded ? readWorn(car) : undefined });
+    knocks.push({ car, x: touch.x, y: touch.y, z: touch.z, hard: isFall ? 1 : 0.3, lost: isLoaded ? readWorn(car) : undefined, gear: isLoaded ? readRoof(car) : undefined, hasBit: !wear.isBitOff, shed: wear.shed });
     if (!isFall) return;
     away.copy(touch).sub(car.position).applyQuaternion(back.copy(car.rotation).invert());
     const side = Math.sign(away.x) || 1;
@@ -412,17 +535,29 @@ const ahead = new Vector3();
 const order: number[] = [];
 const reach: number[] = [];
 const back = new Quaternion();
-function stepWear(car: ShownCar, wear: Wear, seconds: number) {
-    if (wear.seed !== shown.seed || wear.paint !== car.paint || wear.body !== car.body) {
-        //  In the same round its driver took another truck: it is set down here.
-        const isAnother = wear.seed === shown.seed;
-        Object.assign(wear, makeWear(0.58 + ((car.paint * 37) % 10) * 0.026));
-        wear.seed = shown.seed;
-        wear.paint = car.paint;
-        wear.body = car.body;
-        wear.mode = car.mode;
-        if (isAnother) wear.hop = setDown;
+/** A new round, or another truck: it stands whole again, with all that was strapped on it. */
+export function makeReady(car: ShownCar, wear: Wear) {
+    if (wear.seed === shown.seed && wear.paint === car.paint && wear.body === car.body && wear.shell === readShell(car)) {
+        if (wear.whole < shown.whole && hasLost(wear)) {
+            mend(wear);
+            mended.push(car);
+        }
+        wear.whole = shown.whole;
+        return;
     }
+    //  In the same round its driver took another truck: it is set down here.
+    const isAnother = wear.seed === shown.seed;
+    Object.assign(wear, makeWear(0.58 + ((car.paint * 37) % 10) * 0.026));
+    wear.seed = shown.seed;
+    wear.paint = car.paint;
+    wear.body = car.body;
+    wear.shell = readShell(car);
+    wear.whole = shown.whole;
+    wear.mode = car.mode;
+    if (isAnother) wear.hop = setDown;
+}
+function stepWear(car: ShownCar, wear: Wear, seconds: number) {
+    makeReady(car, wear);
     if (car.shovedAge >= 0 && car.shovedAge < 0.5 && wear.shovedAge > car.shovedAge + 0.05) {
         const by = shown.cars.find((each) => each.seat === car.shovedBy);
         if (by) {
@@ -457,6 +592,16 @@ function stepWear(car: ShownCar, wear: Wear, seconds: number) {
             }
         }
     }
+    if (car.wallAge === 0 && car.wallSpeed > 3) {
+        //  Boards mark the nose, a wall bends what met it.
+        away.set(car.wallX, 0, car.wallZ).applyQuaternion(back.copy(car.rotation).invert());
+        const hard = Math.min(1, car.wallSpeed / (car.isWall ? 24 : 46));
+        strike(wear, away.x * 1.9, away.z * 2.2, hard, car);
+        if (car.isWall && hard > 0.35) crushCorner(car, wear, (away.z < 0 ? 0 : 2) + (away.x < 0 ? 0 : 1), hard * 0.7);
+        wear.pitchRate += Math.sign(-away.z) * Math.abs(away.z) * hard * 2.4;
+        wear.leanRate += away.x * hard * 4;
+        wear.heaveRate += (car.isWall ? 0.3 : 0.9) * hard;
+    }
     const pace = Math.hypot(car.velocity.x, car.velocity.z);
     const isLoose = !isOnRoad(car.position.x, car.position.z);
     if (car.mode === CarMode.Ground && isLoose) wear.mud = Math.min(0.92, wear.mud + pace * seconds * 0.00016);
@@ -488,7 +633,7 @@ function stepWear(car: ShownCar, wear: Wear, seconds: number) {
             wear.hop = 0;
             wear.heaveRate += wear.hopRate * 0.5;
             wear.swayRate += wear.hopRate * 0.3 * Math.sign(wear.sway || 1);
-            if (wear.hopRate < -2.2) knocks.push({ car, x: car.position.x, y: land, z: car.position.z, hard: 0.4, lost: undefined });
+            if (wear.hopRate < -2.2) knocks.push({ car, x: car.position.x, y: land, z: car.position.z, hard: 0.4, lost: undefined, gear: undefined, hasBit: false, shed: 0 });
             wear.hopRate = wear.hopRate < -1.1 ? wear.hopRate * -0.42 : 0;
         }
     }
@@ -516,7 +661,8 @@ function stepWear(car: ShownCar, wear: Wear, seconds: number) {
     const turned = stepDriver(car, wear, pace, seconds);
     //  The instrument springs up on the closest car, a little past straight,
     //  and folds away again behind a car that lost the lead.
-    wear.openRate += ((car.reading - wear.open) * 42 - wear.openRate * 9.5) * seconds;
+    wear.burned = car.isOut ? Math.min(1, wear.burned + seconds / burnsFor) : 0;
+    wear.openRate += (((car.isOut ? 0 : car.reading) - wear.open) * 42 - wear.openRate * 9.5) * seconds;
     wear.open = Math.max(0, Math.min(1.06, wear.open + wear.openRate * seconds));
     const near = Math.max(0, Math.min(1, 1 - (car.distance - 15) / 130));
     wear.cups = (wear.cups + (2 + pace * 0.12 + near * near * 26) * Math.min(1, wear.open) * seconds) % (Math.PI * 2);
@@ -547,14 +693,38 @@ export const readHop = (entity: unknown) => kept.get(entity)?.hop ?? 0;
 /** Settles once every body's file is in. */
 export let carsReady: Promise<void> = Promise.resolve();
 
-export function createCars(isBare: boolean) {
+/** The pictures drawn so far, by whichever trucks' view is on. */
+let pictures = 0;
+
+/** The parts of a sold truck's top that a blow or the wind took: the dirt it throws reads these (effects/carEffects.ts). */
+export const sheds: { car: ShownCar; kind: string }[] = [];
+function stepSheds(car: ShownCar, wear: Wear, sold: TruckName, { sheds: parts }: SoldTruck) {
+    if (!parts || wear.isBare) return;
+    if (car.mode === CarMode.Ground) wear.leftAt = shown.clock;
+    const next = parts[wear.shed];
+    if (!next || shown.clock - wear.leftAt < next[1]) return;
+    wear.shed++;
+    sheds.push({ car, kind: `${sold}.${next[0]}` });
+}
+
+/** What the shaders fold away (Row.Broken): 1 the load, 2 the load, the folded instrument and the tire on the wagon's
+ *  rack, and -2 the folded instrument alone, under a sold truck's top. */
+const readBareness = (wear: Wear, wears: GearName | undefined, truck: SoldTruck | undefined) => {
+    if (truck) return wear.isBare ? 1 : truck.showsMast ? 0 : -2;
+    return wears && !wear.isBare ? 2 : wear.isBare || wears ? 1 : 0;
+};
+
+/** `onLate` is given the meshes of a truck whose files came after the loading screen, so that their shaders are made before it is drawn. */
+export function createCars(isBare: boolean, onLate: (meshes: Mesh[]) => void = () => undefined) {
+    pictures++;
     const group = new Group();
     const words = makeWords(isBare);
     const sheets = { grime: loadGrime(), numbers: isBare ? words.texture : readNumbers(), words: words.texture };
     const cut = readCut();
     const batches: Batch[] = [];
     const add = (geometry: InstancedBufferGeometry, material: NodeMaterial, isCasting: boolean, renderOrder = 0, each = 1, like?: Batch) => {
-        const batch = makeBatch(group, geometry, like || isBare ? material : withAir(material), cut, isCasting, renderOrder, each, like?.materials);
+        const aired = like || isBare ? material : withAir(material);
+        const batch = makeBatch(group, geometry, !like && telling.has(material) ? tellDrawn(aired) : aired, cut, isCasting, renderOrder, each, like?.materials);
         batches.push(batch);
         return batch;
     };
@@ -564,63 +734,116 @@ export function createCars(isBare: boolean) {
     const wholes: Partial<Record<BodyName, Record<"near" | "small", Batch>>> = {};
     let wheels: Batch | undefined;
     let farWheels: Batch | undefined;
+    //  What drivers strapped on, each in a batch of its own, once its file is in.
+    const gears: Partial<Record<GearName, Batch>> = {};
+    //  The sold trucks' tops, and which of them are in.
+    const tops: Partial<Record<TruckName, Batch>> = {};
+    //  And those that have another shape for their own driver.
+    const myTops: Partial<Record<TruckName, Batch>> = {};
+    const topOf = (car: ShownCar, sold: TruckName) => (car.isMine && isDriven(car) && myTops[sold]) || tops[sold];
+    const brought = makeWhole<TruckName, Mesh>(isDrawn);
+    /** The materials that say what was drawn of them: the sold trucks' alone. */
+    const telling = new WeakSet<NodeMaterial>();
+    const tell = <T extends NodeMaterial>(material: T) => (telling.add(material), material);
+    /** What is drawn of each, but for what flies off it. */
+    const readParts = (name: TruckName) => [...new Set([kinds[name], wholes[name], { top: tops[name], mine: myTops[name] }].flatMap((some) => Object.values(some ?? {}) as (Batch | undefined)[]))].filter((batch) => batch !== undefined);
+    let isGone = false;
+    const loose: (() => void)[] = [];
     let drawn = levels.whole;
-    //  The first pictures draw each body both ways from an empty row, as
-    //  nothing at all, so no shader is still being made when it is needed.
-    const spare = most - 1;
     const plain = isBare ? loadPlain(new URL("./model/plain.bin", import.meta.url).href) : undefined;
     const rubber = loadModel(wheel);
     const lamp = isBare ? makeLampGlow() : undefined;
     if (lamp) group.add(lamp.mesh);
-    carsReady = Promise.all([
-        ...(Object.keys(bodies) as BodyName[]).map(async (name) => {
-            const { model, lines, fit } = bodies[name];
-            const all = { ...sheets, lines: loadSheet(lines) };
-            const { meshes, neck, mast } = await loadModel(model);
-            const { skin, parts, far, inner, glass } = meshes;
-            const thin = await plain;
-            if (thin) {
-                const tire = (await rubber).meshes.far;
-                if (!skin || !far || !inner || !glass || !tire) throw new Error(`${model} lacks a mesh. Build it again with model/build.py.`);
-                const stand = mast ?? instrumentFoot;
-                const pieces = (size: "near" | "small") => [
-                    thin(`${name}.skin.${size}`, skin, part.skin),
-                    thin(`${name}.far.${size}`, far, part.bolted),
-                    thin(`${name}.inner.${size}`, inner, part.bolted),
-                    thin(`${name}.glass.${size}`, glass, part.pane),
-                    ...[0, 1, 2, 3].map((which) => thin(`wheel.far.${size}`, tire, part.wheel + which)),
-                ];
-                const joined = await startJob("join", [pieces("near"), pieces("small")], fit, stand);
-                const [close, small] = joined ?? [];
-                if (!close || !small) throw new Error(`${model} was not joined.`);
-                feet[name] = mast;
-                const material = withPlainAir(makeBareCar(all, stand));
-                const near = add(shapeBare(close), material, false);
-                wholes[name] = { near, small: add(shapeBare(small), material, false, 0, 1, near) };
-                return;
-            }
-            const about = neckNode(neck ?? [0, 0, 0]);
-            const foot = neckNode(mast ?? instrumentFoot);
+    /** One body, once its files are in: its light shapes stand with those of the free three, or in a file of its `own`. */
+    const makeBody = async (name: BodyName, { model, lines, fit }: { model: string; lines: string; fit: Fit }, own?: string) => {
+        const all = { ...sheets, lines: loadSheet(lines) };
+        const tellIf = <T extends NodeMaterial>(material: T) => (isSold(name) ? tell(material) : material);
+        const { meshes, neck, mast } = await loadModel(model);
+        const { skin, parts, far, inner, glass } = meshes;
+        const thin = await (own ? loadPlain(own) : plain);
+        if (thin) {
+            const tire = (await rubber).meshes.far;
+            const round = await plain;
+            if (!round || !skin || !far || !inner || !glass || !tire) throw new Error(`${model} lacks a mesh. Build it again with model/build.py.`);
+            const stand = mast ?? instrumentFoot;
+            //  A worker takes no function, and needs none of it.
+            const { hinge: _, ...worn } = fit;
+            const pieces = (size: "near" | "small") => [
+                thin(`${own ? "*" : name}.skin.${size}`, skin, part.skin),
+                thin(`${own ? "*" : name}.far.${size}`, far, part.bolted),
+                thin(`${own ? "*" : name}.inner.${size}`, inner, part.bolted),
+                thin(`${own ? "*" : name}.glass.${size}`, glass, part.pane),
+                ...[0, 1, 2, 3].map((which) => round(`wheel.far.${size}`, tire, part.wheel + which)),
+            ];
+            const joined = await startJob("join", [pieces("near"), pieces("small")], worn, stand);
+            const [close, small] = joined ?? [];
+            if (!close || !small) throw new Error(`${model} was not joined.`);
             feet[name] = mast;
-            if (!skin || !parts || !far || !inner || !glass) throw new Error(`${model} lacks a mesh. Build it again with model/build.py.`);
-            const bolted = makeParts(all, about, foot, fit);
-            const near = add(skin, makeSkin(all, about, foot, fit), true);
-            kinds[name] = {
-                skin: near,
-                farSkin: near,
-                close: add(parts, bolted, true),
-                far: add(far, bolted, true),
-                //  The cabin and the underside lie in the body's own shade.
-                inner: add(inner, bolted, false),
-                //  After the funnel's veil, before the dust.
-                glass: add(glass, makeGlass(all, about, foot, fit), false, 22),
-            };
+            const material = tellIf(withPlainAir(makeBareCar(all, stand, fit)));
+            const near = add(shapeBare(close), material, false);
+            wholes[name] = { near, small: add(shapeBare(small), material, false, 0, 1, near) };
+            return;
+        }
+        const about = neckNode(neck ?? [0, 0, 0]);
+        const foot = neckNode(mast ?? instrumentFoot);
+        feet[name] = mast;
+        if (!skin || !parts || !far || !inner || !glass) throw new Error(`${model} lacks a mesh. Build it again with model/build.py.`);
+        const bolted = tellIf(makeParts(all, about, foot, fit));
+        const near = add(skin, tellIf(makeSkin(all, about, foot, fit)), true);
+        kinds[name] = {
+            skin: near,
+            farSkin: near,
+            close: add(parts, bolted, true),
+            far: add(far, bolted, true),
+            //  The cabin and the underside lie in the body's own shade.
+            inner: add(inner, bolted, false),
+            //  After the funnel's veil, before the dust.
+            glass: add(glass, tellIf(makeGlass(all, about, foot, fit)), false, 22),
+        };
+    };
+    /** Fetches a sold truck the first time somebody wears it. It is drawn once all of it can be.
+     *  Asked again after a failure, it keeps the body that came. */
+    const asks = makeAsks(async (name: TruckName) => {
+        const truck = soldTrucks[name];
+        const { top, thrown } = truck;
+        const fit = { ...truck.fit, hinge: truck.hinge, foldsSwings: truck.foldsSwings };
+        const [roof, mine, things] = await Promise.all([top && loadModel(isBare ? top.far : top.whole), top?.mine ? loadModel(top.mine) : undefined, loadModel(thrown.file), kinds[name] || wholes[name] ? undefined : makeBody(name, { ...truck, fit }, isBare ? truck.plain : undefined)]);
+        if (isGone) return;
+        const flying: Mesh[] = [];
+        const hold = (kind: string, shape: BufferGeometry, isFluttering = false) => {
+            const drop = holdLoose(`${name}.${kind}`, shape, makeLooseSkin(sheets.grime, "top", isBare), isBare, isFluttering);
+            loose.push(drop);
+            flying.push(drop.mesh);
+        };
+        if (roof?.meshes.gear) {
+            const look = tell<NodeMaterial>(isBare ? withPlainAir(makeBareGear(sheets.grime, "top", truck)) : makeGear(sheets.grime, "top", truck));
+            const whole = (tops[name] = add(roof.meshes.gear, look, true));
+            if (mine?.meshes.gear) myTops[name] = add(mine.meshes.gear, look, true, 0, 1, whole);
+            hold("top", cutLoose(roof.meshes.gear));
+        }
+        for (const [kind, shape] of Object.entries(things.meshes)) hold(kind, cutLoose(shape), truck.flutter);
+        const own = readParts(name);
+        onLate(own.flatMap((batch) => batch.meshes.map((mesh) => Object.assign(mesh, { castShadow: batch.casts }))).concat(flying as never[]));
+        const begin = () => brought.add(name, own.flatMap(({ meshes }) => meshes));
+        //  In play the copies have a second to make its shaders off the picture. Behind the loading screen all are made at once.
+        if (hasPictures()) loose.push(afterShown(1, begin));
+        else begin();
+    });
+    carsReady = Promise.all([
+        ...(Object.keys(bodies) as FreeName[]).map((name) => makeBody(name, bodies[name])),
+        ...worn.map(async (name) => {
+            const { gear } = (await loadGear(name, isBare)).meshes;
+            if (!gear) throw new Error(`gear-${name}.bin lacks its mesh. Build it again with model/gear.py.`);
+            gears[name] = add(gear, isBare ? withPlainAir(makeBareGear(sheets.grime, name)) : makeGear(sheets.grime, name), true);
+            //  Thin cloth: the sun shines through it, and its own shadow falls on it in teeth.
+            if (name === "dancer") for (const mesh of gears[name].meshes) mesh.receiveShadow = false;
+            for (const [part, shape] of Object.entries(makeLoose(gear, name))) if (shape) loose.push(holdLoose(`${name}.${part}`, shape, makeLooseSkin(sheets.grime, name, isBare), isBare));
         }),
         rubber.then(({ meshes }) => {
             if (isBare) return;
             const { wheel, far } = meshes;
             if (!wheel || !far) throw new Error("wheel.bin lacks a mesh. Build it again with model/build.py.");
-            const which = new InstancedBufferAttribute(new Float32Array(most * 4).map((_, index) => index % 4), 1);
+            const which = new InstancedBufferAttribute(new Float32Array((most + 1) * 4).map((_, index) => index % 4), 1);
             for (const shape of [wheel, far]) shape.setAttribute("wheel", which);
             const rubber = makeWheel({ ...sheets, lines: sheets.grime });
             wheels = add(wheel, rubber, true, 0, 4);
@@ -639,9 +862,8 @@ export function createCars(isBare: boolean) {
     const box = max(abs(uv().sub(0.5)).mul(vec2(3.1, 5.3)).sub(vec2(0.55, 1.6)), 0) as any;
     //  Darkest where each tire bears on it.
     const beside = uv().sub(0.5).mul(vec2(3.1, 5.3)) as any;
-    const bears = length(vec2(abs(beside.x).sub(wheelTrack), abs(beside.y.add((axleFront + axleRear) / 2)).sub((axleRear - axleFront) / 2)).div(vec2(0.24, 0.38))) as any;
-    //  Bare, it stands for the sun's shadow too, and lies wider.
-    const dark = max(smoothstep(isBare ? 1.05 : 0.85, 0, length(box)).mul(isBare ? 0.92 : 0.8), smoothstep(1, 0.25, bears).mul(0.93)) as any;
+    const bears = length(vec2(abs(beside.x).sub(wheelTrack), abs(beside.y.add((axleFront + axleRear) / 2)).sub((axleRear - axleFront) / 2)).div(vec2(0.27, 0.44))) as any;
+    const dark = max(smoothstep(0.85, 0, length(box)).mul(isBare ? 0.9 : 0.8), smoothstep(1.25, 0.2, bears).mul(0.86)) as any;
     under.opacityNode = dark.mul(instancedBufferAttribute(weight) as any);
     under.fog = false;
     under.polygonOffset = true;
@@ -654,8 +876,10 @@ export function createCars(isBare: boolean) {
     shades.frustumCulled = false;
     shades.renderOrder = 1;
     const footing = makeFooting();
+    const casts = isBare ? makeCasts() : undefined;
     const boosts = makeBoosts();
     group.add(skids, shades, soil, gouges, footing.mesh, grains.mesh, boosts.group);
+    if (casts) group.add(casts.mesh);
 
     const slope = new Vector3();
     const matrix = new Matrix4();
@@ -672,28 +896,87 @@ export function createCars(isBare: boolean) {
     const faulty = new Quaternion();
     const faced = new Quaternion().setFromAxisAngle(yAxis, Math.PI);
     const tireScale = new Vector3().setScalar(tireRadius / tireShaped);
+    const moved = new Vector3();
+    const placed = [Row.Body, ...[0, 1, 2, 3].map((slot) => Row.Wheels + slot * 3)];
+    const lampless = new Color(readPaint(0));
     const writeRows = (slot: number, row: number, from: Matrix4) => {
         const e = from.elements;
         for (let r = 0; r < 3; r++) carRow(slot, row + r).set(e[r] ?? 0, e[r + 4] ?? 0, e[r + 8] ?? 0, e[r + 12] ?? 0);
     };
 
+    /** Whether what a truck was drawn with last still holds: the same truck, in the same row, with nothing let go in it. */
+    const isKept = (car: ShownCar, wear: Wear, index: number, isSeen: boolean) => {
+        const burn = readBoost(car.entity);
+        return wear.picture === pictures - 1 && (!isSeen || wear.slot === index) && wear.seed === shown.seed && wear.whole === shown.whole && wear.paint === car.paint && wear.body === car.body && wear.shell === readShell(car) && wear.drawnAs === readWorn(car) && (!readTruck(car)?.swing || readTruck(car)?.isStillFarOff) &&
+            wear.hop === 0 && wear.hopRate === 0 && wear.burned === 0 && burn.power + burn.kick === 0;
+    };
+    /** Moves a truck as it stood along to where it is now, its wheels, its shade and its shadow with it. */
+    const carryOn = (car: ShownCar, wear: Wear, index: number, isSeen: boolean) => {
+        moved.copy(car.position).sub(wear.stood);
+        wear.stood.copy(car.position);
+        const e = wear.drawn.elements;
+        e[12]! += moved.x;
+        e[13]! += moved.y;
+        e[14]! += moved.z;
+        if (!isSeen) {
+            wear.slot = -1;
+            weight.setX(index, 0);
+            casts?.put(index, car.position.x, car.position.z, car.yaw, 0);
+            return;
+        }
+        for (const row of placed) {
+            carRow(index, row).w += moved.x;
+            carRow(index, row + 1).w += moved.y;
+            carRow(index, row + 2).w += moved.z;
+        }
+        const shade = shades.instanceMatrix.array;
+        shade[index * 16 + 12]! += moved.x;
+        shade[index * 16 + 13]! += moved.y;
+        shade[index * 16 + 14]! += moved.z;
+        casts?.put(index, car.position.x, car.position.z, car.yaw, weight.getX(index));
+        const whole = wholes[readWorn(car)];
+        whole?.[away.lengthSq() < drawn.close ** 2 ? "near" : "small"].put(index, isBetween(away), false);
+        const wears = readRoof(car);
+        if (wears && !wear.isBare) gears[wears]?.put(index, isBetween(away), false);
+        const sold = readSold(car);
+        if (sold && !wear.isBare) topOf(car, sold)?.put(index, !car.isMine && isBetween(away), away.lengthSq() < drawn.shadow ** 2);
+        if (whole) lamp?.put(wear.drawn, wear, paintColors[car.paint % paintColors.length] ?? lampless);
+    };
+
     return {
         object: group,
+        /** Whether somebody wears a sold truck whose files are still on their way. */
+        isFetching: () => shown.cars.some((car) => {
+            const shell = readShell(car);
+            return shell !== undefined && !asks.hasFailed(shell) && !brought.isUnderway(shell);
+        }),
         setLevel(level: CarsLevel) {
             drawn = levels[level];
             setSoilShare(drawn.soil);
         },
         update() {
-            const { cars, mine } = shown;
+            const { cars } = shown;
+            //  The one the picture is of: nothing stands before that truck.
+            const mine = winnerStage.isUp ? (cars.find(({ seat }) => seat === winnerStage.seat) ?? shown.mine) : shown.mine;
             const seconds = shown.delta;
+            pictures++;
+            asks.begin(shown.isLined);
+            for (const car of cars) {
+                const shell = readShell(car);
+                if (shell) asks.ask(shell);
+            }
             const isLooked = import.meta.env?.DEV && "lensDev" in window;
             if (mine && !isLooked) {
                 at.copy(mine.position);
                 at.y += 0.9;
                 own.value.set(at.x, at.y, at.z, at.distanceTo(stormUniforms.eye.value));
             } else own.value.w = 0;
-            const count = Math.min(most, cars.length);
             stepMirror(seconds);
+            const waiting = [...brought.step(seconds)];
+            forgetDrawn();
+            standing = brought.whole;
+            const mineWears = shown.own && readShell(shown.own);
+            shown.coming = mineWears && !standing.has(mineWears) && !asks.hasFailed(mineWears) ? mineWears : undefined;
             for (const batch of batches) batch.begin();
             footing.begin();
             boosts.begin();
@@ -703,13 +986,17 @@ export function createCars(isBare: boolean) {
             if (mine) ahead.copy(mine.position).sub(stormUniforms.eye.value).normalize();
             //  Nearest first, so what a car hides is never shaded.
             order.length = 0;
-            for (let index = 0; index < count; index++) {
+            for (let index = 0; index < cars.length; index++) {
                 order.push(index);
                 reach[index] = cars[index]?.position.distanceToSquared(stormUniforms.eye.value) ?? 0;
             }
             order.sort((a, z) => (reach[a] ?? 0) - (reach[z] ?? 0));
-            for (const index of order) {
-                const car = cars[index];
+            words.begin();
+            const count = Math.min(most, order.length);
+            for (let rank = 0; rank < count; rank++) {
+                const car = cars[order[rank]!];
+                //  A truck's row is its own place in the list, as long as the list holds them all.
+                const index = cars.length > most ? rank : order[rank]!;
                 if (!car) continue;
                 let wear = kept.get(car.entity);
                 if (!wear) {
@@ -717,15 +1004,42 @@ export function createCars(isBare: boolean) {
                     wear.seed = Number.NaN;
                     kept.set(car.entity, wear);
                 }
-                stepWear(car, wear, seconds);
+                //  Far enough behind the lens, not even its shadow is seen, so nothing more is worked out for it.
+                away.copy(car.position).sub(stormUniforms.eye.value);
+                const isSeen = isLooked || (away.dot(ahead) > -20 && !winnerStage.cleared.has(car.seat));
+                const isWinner = winnerStage.stands.has(car.seat);
+                wear.rested += seconds;
+                if (isBare && leaves.out && !isLooked && !isWinner && cars.length <= most && isKept(car, wear, index, isSeen) && mayRest(car, isSeen, away.lengthSq(), wear.rested)) {
+                    carryOn(car, wear, index, isSeen);
+                    wear.picture = pictures;
+                    continue;
+                }
+                const passed = wear.rested;
+                stepWear(car, wear, leaves.out ? Math.min(passed, springs) : passed);
+                wear.rested = 0;
+                wear.picture = pictures;
+                wear.stood.copy(car.position);
                 rocked.copy(car.rotation);
                 if (car.mode === CarMode.Ground) rocked.multiply(spin.setFromAxisAngle(zAxis, wear.sway)).multiply(spin.setFromAxisAngle(xAxis, wear.nod));
                 if (car.isTumbling && !wear.ride.isDown) wear.isFalling = true;
-                if (standCar(car, wear.ride, rocked, wear.heave + wear.hop, seconds, matrix)) {
-                    comeDown(car, wear, wear.isFalling);
+                if (standCar(car, wear.ride, rocked, wear.heave + wear.hop, passed, matrix)) {
+                    comeDown(car, wear, wear.isFalling && !isWinner);
                     wear.isFalling = false;
                 }
+                if (isWinner) holdTogether(wear);
                 wear.drawn.copy(matrix);
+                const body = readWorn(car);
+                wear.drawnAs = body;
+                wear.foot = feet[body] ?? instrumentFoot;
+                wear.slot = isSeen ? index : -1;
+                //  What a blow does was worked out in it.
+                away.copy(car.position).sub(stormUniforms.eye.value);
+                if (!isSeen) {
+                    weight.setX(index, 0);
+                    //  Its long shadow is a strip of its own there, which would stay where it last lay.
+                    casts?.put(index, car.position.x, car.position.z, car.yaw, 0);
+                    continue;
+                }
                 writeRows(index, Row.Body, matrix);
                 const { x, z } = car.position;
                 const land = wear.ride.ground;
@@ -735,45 +1049,64 @@ export function createCars(isBare: boolean) {
                 local.compose(at, spin, scale);
                 shades.setMatrixAt(index, local);
                 weight.setX(index, Math.max(0, 1 - Math.max(0, car.position.y - land - 0.1) / 2.4));
-                const color = paintColors[car.paint % paintColors.length] ?? new Color(readPaint(0));
-                const seatMark = Math.max(0, car.paint) % paints.length;
-                const body = readWorn(car);
-                wear.foot = feet[body] ?? instrumentFoot;
+                casts?.put(index, x, z, car.yaw, weight.getX(index));
+                const paint = paintColors[car.paint % paintColors.length] ?? new Color(readPaint(0));
+                const color = wear.burned > 0 ? sooted.copy(paint).lerp(soot, wear.burned * 0.94) : paint;
+                const number = Math.max(0, car.paint) % numbered;
                 carRow(index, Row.Tint).set(color.r, color.g, color.b, readPaintItem(car.paint).panel);
-                if (car.name) words.name(seatMark, car.name);
+                const name = car.name ? words.name(car.entity, Math.max(0, car.paint), car.name, Math.sqrt(reach[order[rank]!] ?? 0)) : nameless;
                 const burn = readBoost(car.entity);
+                const ghost = readGhost(car, cars, mine, stormUniforms.eye.value);
                 const wind = car.slamAge < slam.windUp + 0.2 ? 1 : 0;
                 const isHonking = car.isHornHeld || car.honkAge < honks;
                 carRow(index, Row.Lamps).set(
-                    isHonking || car.speed < car.lastSpeed - 0.05 ? 1 : 0.08 + Math.min(1, burn.power) * 0.1,
+                    isHonking || car.brakes.isBraking ? 1 : 0.08 + Math.min(1, burn.power) * 0.1,
                     //  Past 1 the headlamps flare too.
                     isHonking ? 2 : car.isBoosting ? 1 : 0,
                     isHonking || (wind && car.slamSide < 0) ? 1 : 0,
                     isHonking || (wind && car.slamSide > 0) ? 1 : 0,
                 );
                 carRow(index, Row.Hurt).set(wear.front, wear.rear, wear.left, wear.right);
-                carRow(index, Row.Worn).set(wear.mud, 1, wear.look, seatMark);
+                carRow(index, Row.Worn).set(wear.mud, 1, wear.look, packMarks(number, name));
                 carRow(index, Row.Loose).set(wear.hangFront, wear.hangRear, wear.load, wear.load * -0.55);
-                carRow(index, Row.Corner).set(...wear.corners);
+                const [a, b, c, d] = wear.corners;
+                //  Bent just far enough that every lamp is dead.
+                const dead = wear.burned > 0.5 ? lampGoes + 0.01 : 0;
+                carRow(index, Row.Corner).set(Math.max(a, dead), Math.max(b, dead), Math.max(c, dead), Math.max(d, dead));
                 const left = paintColors[wear.rubbedBy % paintColors.length] ?? color;
                 carRow(index, Row.Rubbed).set(left.r, left.g, left.b, wear.rubbed);
-                carRow(index, Row.Boost).set(burn.power, burn.kick, Math.max(-0.3, Math.min(0.3, car.slide * -0.03)), 0);
+                carRow(index, Row.Boost).set(burn.power, burn.kick, Math.max(-0.3, Math.min(0.3, car.slide * -0.03)), ghost);
+                const wears = readRoof(car);
+                const sold = readSold(car);
+                const truck = sold && soldTrucks[sold];
+                if (truck) {
+                    //  Its own driver sees the top lower, all but in the air and on the line.
+                    if (truck.top) {
+                        const { at, own: tall = 1 } = truck.top;
+                        carRow(index, Row.Gear).set(0, at[1], at[2], wear.shed + (car.isMine && isDriven(car) ? tall : 1) * 0.8);
+                    }
+                    if (!isWinner) stepSheds(car, wear, sold, truck);
+                    if (truck.swing && !(truck.isStillFarOff && away.lengthSq() > stirsFor ** 2)) wear.swing = truck.swing(Object.assign(Object.create(car) as ShownCar, { isBroken: wear.isBare }), wear.swing, seconds);
+                    carRow(index, Row.Wind).set(...wear.swing);
+                } else if (wears) {
+                    const [mx, my, mz] = mountOf(wears, readBodyItem(car.body).model);
+                    carRow(index, Row.Gear).set(mx, my, mz, sizeOf(wears, car));
+                    carRow(index, Row.Wind).set(paceOf(car), shown.clock + car.seat * 1.73, wear.load, wear.isBitOff ? 1 : 0);
+                }
                 carRow(index, Row.Mast).set(wear.open, wear.cups, wear.headTurn, wear.headTip);
                 carRow(index, Row.Driver).set(wear.lean, wear.pitch, Math.max(-1.5, Math.min(1.5, car.steer * -1.7)), wear.brace * 0.16 + wear.pitch * 0.5);
-                //  Far enough behind the lens, not even its shadow is seen.
-                away.copy(car.position).sub(stormUniforms.eye.value);
-                const isSeen = isLooked || away.dot(ahead) > -20;
                 const kind = kinds[body];
                 const whole = wholes[body];
-                if (isSeen && whole) {
-                    whole[away.lengthSq() < drawn.close ** 2 ? "near" : "small"].put(index, !car.isMine && isBetween(away), false);
+                //  All of it thins, its top with its body.
+                const isCut = ghost > 0 || (car !== mine && isBetween(away));
+                if (whole) {
+                    whole[away.lengthSq() < drawn.close ** 2 ? "near" : "small"].put(index, isCut, false);
                     if (burn.power + burn.kick > 0) boosts.put(index);
                     lamp?.put(matrix, wear, color);
                 }
-                if (isSeen && kind) {
-                    const isCut = !car.isMine && isBetween(away);
+                if (kind) {
                     const far = away.lengthSq();
-                    const isCasting = far < drawn.shadow ** 2;
+                    const isCasting = far < drawn.shadow ** 2 && isInSunBox(car.position, mine?.position ?? stormUniforms.eye.value, sunWay);
                     const isClose = far < drawn.close ** 2;
                     (isClose ? kind.skin : kind.farSkin).put(index, isCut, isCasting);
                     kind.glass.put(index, isCut);
@@ -782,9 +1115,11 @@ export function createCars(isBare: boolean) {
                     (far < drawn.wheel ** 2 ? wheels : farWheels)?.put(index, isCut, isCasting);
                     if (burn.power + burn.kick > 0) boosts.put(index);
                 }
+                if (sold && !wear.isBare) topOf(car, sold)?.put(index, isCut, away.lengthSq() < drawn.shadow ** 2);
+                if (isSeen && wears && !wear.isBare) gears[wears]?.put(index, isCut, away.lengthSq() < drawn.shadow ** 2);
                 const { ride } = wear;
                 carRow(index, Row.Tires).set(...ride.flats);
-                carRow(index, Row.Broken).set(wear.door * wear.doorSide, wear.isPaneOut ? 1 : 0, wear.isBare ? 1 : 0, ride.blur);
+                carRow(index, Row.Broken).set(wear.door * wear.doorSide, wear.isPaneOut ? 1 : 0, readBareness(wear, wears, truck), ride.blur);
                 spin.setFromAxisAngle(xAxis, -ride.turned);
                 for (let slot = 0; slot < 4; slot++) {
                     //  Every wheel's face looks out of its own side.
@@ -797,26 +1132,26 @@ export function createCars(isBare: boolean) {
                     local.compose(placeWheel(ride, slot, at), steer, tireScale);
                     wheelMatrix.multiplyMatrices(matrix, local);
                     writeRows(index, Row.Wheels + slot * 3, wheelMatrix);
-                    if (isSeen && !isBare && car.mode === CarMode.Ground && away.lengthSq() < 60 * 60) footing.put(wheelMatrix, car.yaw + (slot < 2 ? -car.steer * 0.45 : 0), car.speed);
+                    if (car.mode === CarMode.Ground && away.lengthSq() < (isBare ? 18 : 60) ** 2) footing.put(wheelMatrix, car.yaw + (slot < 2 ? -car.steer * 0.45 : 0), car.speed);
                 }
             }
             weight.needsUpdate = true;
             shades.count = count;
+            casts?.flush(count);
             shades.instanceMatrix.needsUpdate = true;
-            if (isWarming() && count < spare) {
-                for (const batch of batches) {
-                    batch.put(spare, false);
-                    batch.put(spare, true);
-                }
-                boosts.put(spare);
-            }
+            //  The first pictures draw each body both ways from the empty row, as nothing at all, so no shader is still
+            //  being made when it is needed. So does a sold truck that came later, until it stands whole.
+            for (const batch of isWarming() ? batches : waiting.flatMap(readParts)) batch.warm();
+            if (isWarming() && count < most) boosts.put(most - 1);
             for (const batch of batches) batch.flush();
             footing.flush();
             boosts.flush();
             lamp?.flush();
         },
         dispose() {
+            isGone = true;
             for (const batch of batches) batch.dispose();
+            for (const drop of loose) drop();
             flatPlane.dispose();
         },
     };

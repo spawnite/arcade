@@ -27,7 +27,7 @@ vi.mock("@spawnite/engine/core", async (original) => ({
     },
     readBackfill: () => platform.live,
     requestBackfill: (_: unknown, ask: object) => {
-        platform.live = {};
+        platform.live = { pendingPlayerIds: [] };
         return platform.asks.push(ask);
     },
     cancelAllBackfill: () => void (platform.live = null),
@@ -136,7 +136,7 @@ it("starts a count that no newcomer starts again, with those whose page is up on
     //  The slow one is a late joiner: unpaid, and beside the storm until its page is up.
     expect(isUnattended(carOf(storm, cal.player)!, startedAt)).toBe(true);
     await storm.play(12);
-    const eye = readStorm(seed, readGameSeconds(storm.world) - startedAt, makeStormMoment());
+    const eye = readStorm(roundOf(storm.world), 0, readGameSeconds(storm.world) - startedAt, makeStormMoment());
     const { position } = carOf(storm, cal.player)!.get(CarTrait)!;
     const far = Math.hypot(eye.x - position.x, eye.z - position.z);
     expect(far).toBeGreaterThan(80);
@@ -193,7 +193,8 @@ it.each([
     expect(steps[came]!.now).toBeLessThan(at + 0.02);
     const { phase, phaseAt } = roundOf(storm.world);
     expect(phase === RoundPhase.Storm && phaseAt === steps[came]!.now).toBe(after > 1);
-    const settled = steps.slice(came + 1);
+    //  More than one rule may read the match in that step, some before the drivers give way.
+    const settled = steps.filter(({ now }) => now > steps[came]!.now);
     expect(settled.length).toBeGreaterThan(5);
     for (const { cars } of settled) {
         expect(cars.map(({ seat }) => seat).sort((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, seat) => seat));

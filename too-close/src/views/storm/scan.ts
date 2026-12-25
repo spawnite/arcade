@@ -5,7 +5,9 @@ import {
     Mesh,
     MeshBasicNodeMaterial,
     SphereGeometry,
+    Vector2,
     Vector3,
+    Vector4,
 } from "three/webgpu";
 import {
     abs,
@@ -17,6 +19,7 @@ import {
     exp,
     float,
     Fn,
+    If,
     length,
     max,
     min,
@@ -37,8 +40,12 @@ import { readLightPoint } from "../car/carShape";
 import { readHead } from "../car/carsView";
 import { readPaint } from "../car/paints";
 import { shown } from "../scene";
-import { readAxis, readRadius, stormUniforms } from "./atmosphere";
+import { makeAxis, makeRadius, stormUniforms } from "./atmosphere";
+import { readBefore } from "./behind";
+import { birth } from "./birth";
 import { readStormNoise } from "./noise";
+import { joints } from "./join";
+import { canBeMany, storms } from "./storms";
 
 //  The reading: the closest car's instrument sweeps a flat sheet of light up
 //  the funnel, in the car's paint, so the funnel itself says who has it.
@@ -56,6 +63,8 @@ export const scanUniforms = {
     spread: uniform(0.7),
     color: uniform(new Color("#ffffff")),
     strength: uniform(0),
+    /** How much of it the funnel's face takes: a burning one takes less, and the sheet in the air is as ever. */
+    lies: uniform(1),
     /** How high the ring stands, in the world. */
     ring: uniform(0),
     /** My own mark while I am second or third: a lower, thinner ring in my
@@ -66,6 +75,13 @@ export const scanUniforms = {
     mineStrength: uniform(0),
 };
 const s = scanUniforms;
+
+/** The storm it lies on, my truck's own: its foot, its lean, and its place in the round's list. */
+export const scanSpot = { foot: uniform(new Vector3(0, 0, 1)), lean: uniform(new Vector2()), own: uniform(0), ...(canBeMany && { growth: uniform(0), bend: uniform(new Vector4()), wrap: uniform(new Vector4()), late: uniform(new Vector4()) }) };
+const readAxis = /*@__PURE__*/ makeAxis(scanSpot);
+const readRadius = /*@__PURE__*/ makeRadius(scanSpot);
+/** What the light of a storm is colored by: whoever is closest to it. */
+const readHolder = () => shown.closests[shown.on];
 
 /** The sweep's lowest and highest look, radians up. */
 const lowest = -0.02;
@@ -96,7 +112,7 @@ export const readScanOn = /*@__PURE__*/ Fn(([p, relief, square]: [any, any, any]
     //  It goes round the side the car reads, and is gone before the back.
     const away = length(vec2(p.x, p.z).sub(hub)).sub(readRadius(p.y)).sub(exp(max(p.y, 0).div(-6.8)).mul(10)) as any;
     const facing = dot(round, to) as any;
-    const share = smoothstep(-0.35, 0.45, facing).mul(smoothstep(3.5, -0.5, away)).mul(smoothstep(0.08, 0.5, square)).mul(s.strength);
+    const share = smoothstep(-0.35, 0.45, facing).mul(smoothstep(3.5, -0.5, away)).mul(smoothstep(0.08, 0.5, square)).mul(s.strength).mul(s.lies);
     const overMine = p.y.sub(s.mineRing).add(relief.sub(0.5).mul(5.5)) as any;
     const slim = thin.mul(0.8);
     const lineMine = exp(overMine.div(slim).mul(overMine.div(slim)).negate());
@@ -130,13 +146,6 @@ export function createScan() {
         const off = p.sub(s.from) as any;
         const out = dot(off, s.along).toVar() as any;
         const side = dot(off, s.across).div(max(out, 0.05).mul(s.spread)).toVar() as any;
-        const t = u.seconds;
-        //  Dust that drifts through it, and the rays it is made of.
-        const drift = texture3D(noise, vec3(p.x.div(19), p.y.div(13).add(t.mul(0.21)), p.z.div(19).sub(t.mul(0.33))), 0).r as any;
-        const rays = texture3D(noise, vec3(side.mul(1.7), t.mul(0.35), float(0.3)), 0).r.mul(0.65).add(texture3D(noise, vec3(side.mul(5.3), t.mul(0.8), float(0.7)), 0).r.mul(0.35)) as any;
-        //  A few uneven rays and the smoke between them, gone toward the sides.
-        const smoke = smoothstep(0.34, 0.72, drift);
-        const ray = smoothstep(0.46, 0.66, rays).mul(smoke.mul(1.3).add(0.15));
         const sides = float(1).sub(side.mul(side)).max(0).pow(0.8) as any;
         //  Looked at along itself the sheet is deeper, and brighter.
         const deep = clamp(float(0.16).div(max(abs(dot(way, s.normal)), 0.05)), 0.42, 2.2) as any;
@@ -145,9 +154,20 @@ export function createScan() {
         const wide = readRadius(p.y).add(exp(max(p.y, 0).div(-7)).mul(10)) as any;
         const toHub = vec2(p.x, p.z).sub(hub) as any;
         const short = smoothstep(wide.sub(1), wide.add(3), length(toHub)).mul(select(dot(toHub, vec2(s.along.x, s.along.z)).lessThan(0), float(1), float(0)));
-        const isIn = sides.mul(smoothstep(0.2, 1.4, out)).mul(short).mul(select(away.greaterThan(0.4), float(1), float(0)));
-        const near = float(0.55).add(exp(out.div(-6)).mul(1.1)).add(exp(out.div(-1.3)).mul(6));
-        const light = smoke.mul(0.1).add(ray.mul(0.085)).add(0.008).mul(deep).mul(near).mul(isIn).mul(s.strength);
+        const isIn = sides.mul(smoothstep(0.2, 1.4, out)).mul(short).mul(select(away.greaterThan(0.4), float(1), float(0))).toVar() as any;
+        const light = float(0).toVar() as any;
+        //  It is a narrow sheet, and most of the screen has none of it.
+        If(isIn.greaterThan(0.0005), () => {
+            const t = u.seconds;
+            //  Dust that drifts through it, and the rays it is made of.
+            const drift = texture3D(noise, vec3(p.x.div(19), p.y.div(13).add(t.mul(0.21)), p.z.div(19).sub(t.mul(0.33))), 0).r as any;
+            const rays = texture3D(noise, vec3(side.mul(1.7), t.mul(0.35), float(0.3)), 0).r.mul(0.65).add(texture3D(noise, vec3(side.mul(5.3), t.mul(0.8), float(0.7)), 0).r.mul(0.35)) as any;
+            //  A few uneven rays and the smoke between them, gone toward the sides.
+            const smoke = smoothstep(0.34, 0.72, drift);
+            const ray = smoothstep(0.46, 0.66, rays).mul(smoke.mul(1.3).add(0.15));
+            const near = float(0.55).add(exp(out.div(-6)).mul(1.1)).add(exp(out.div(-1.3)).mul(6));
+            light.assign(smoke.mul(0.1).add(ray.mul(0.085)).add(0.008).mul(deep).mul(near).mul(isIn).mul(s.strength).mul(readBefore(p)));
+        });
         return vec4((s.color as any).mul(light), 1);
     })();
     material.depthNode = Fn(() => {
@@ -162,6 +182,13 @@ export function createScan() {
     return mesh;
 }
 
+/** How much of the reading there is, 0 to 1: none while the last two storms become one. */
+const readPlain = () => Math.max(0, 1 - 2 * birth.hush);
+/** What there is of it at a burning storm: the sheet in the air, and on the funnel's face mine and a rival's. More of
+ *  their colors there turns the fire pink, or green. */
+export const onFire = { sheet: 1, face: 0.4, rival: 0.15 };
+if (import.meta.env?.DEV && typeof window !== "undefined") Object.assign(window, { onFireDev: onFire, scanDev: scanUniforms });
+
 let sweep = 0;
 let climb = 0;
 let seat = -1;
@@ -170,12 +197,20 @@ const paint = new Color();
 /** The sheet for this frame: from the closest car's roof, up the funnel, and
  *  up again, faster the more the reading pays. */
 export function stepScan() {
-    const leader = shown.closest;
+    const leader = readHolder();
+    scanSpot.foot.value.set(shown.storm.x, shown.storm.z, 1);
+    scanSpot.lean.value.set(shown.storm.leanX, shown.storm.leanZ);
+    scanSpot.own.value = shown.on;
+    if (scanSpot.growth) scanSpot.growth.value = storms.growth[shown.on] ?? 0;
+    const joint = joints[shown.on];
+    if (joint) for (const each of ["bend", "wrap", "late"] as const) scanSpot[each]?.value.fromArray(joint[each]);
     stepMark();
     const isOn = shown.phase === RoundPhase.Storm && !!leader && leader.mode === CarMode.Ground && leader.distance < 75;
     //  Mine is told in full, a rival's quietly.
     const goal = isOn ? (leader === shown.mine ? 1.3 : 0.8) : 0;
-    s.strength.value += (goal - s.strength.value) * Math.min(1, shown.delta * (isOn ? 9 : 14));
+    //  It is gone before the last two touch.
+    s.lies.value = !storms.isBurning ? 1 : leader && leader !== shown.mine ? onFire.rival : onFire.face;
+    s.strength.value += (goal * readPlain() * (storms.isBurning ? onFire.sheet : 1) - s.strength.value) * Math.min(1, shown.delta * (isOn ? 9 : 14));
     if (!leader || !isOn) return;
     if (leader.seat !== seat) {
         //  A new hand on it: the sheet starts again from the ground.
@@ -211,7 +246,7 @@ function stepMark() {
     const isOn = shown.phase === RoundPhase.Storm && !!mine && mine !== shown.closest && mine.share > 0 && mine.mode === CarMode.Ground && mine.distance < 95;
     const isSecond = !!mine && mine.share >= 0.5;
     climb = isOn ? (climb + shown.delta * (isSecond ? 0.62 : 0.5)) % 1 : 0;
-    const goal = isOn ? (isSecond ? 0.8 : 0.5) * (1 - climb ** 4) * Math.min(1, climb * 9) : 0;
+    const goal = isOn ? (isSecond ? 0.8 : 0.5) * readPlain() * (storms.isBurning ? onFire.face : 1) * (1 - climb ** 4) * Math.min(1, climb * 9) : 0;
     s.mineStrength.value += (goal - s.mineStrength.value) * Math.min(1, shown.delta * 16);
     if (!isOn || !mine) return;
     s.mineAt.value.copy(mine.position);

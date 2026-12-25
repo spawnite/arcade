@@ -120,26 +120,36 @@ it("gives a late friend a computer driver's place and brings everybody back to t
     expect(new Set(carsOf(room.world).map((car) => car.seat)).size).toBe(8);
 }, 120_000);
 
-it("plays again from the final board at the host's press alone", async () => {
+it.each([1, 2])("plays again from the final board at the host's press alone, pressed %i times", async (presses) => {
     const room = await open();
-    const [ada, bea] = await room.joinPages([{ name: "Ada" }, { name: "Bea" }]);
-    await press(room, ada);
+    const [ada, bea] = await room.joinPages([{ name: "Ada" }, { name: "Bea" }, { name: "Cal" }]);
+    await press(room, ada!);
     await room.play(readySeconds + 1);
     await room.runAuthoritativeSystem((step) =>
         setTrait(step, findRound(step.world)!, RoundTrait, { startedAt: roundOf(step.world).startedAt - stormSeconds }),
     );
     await room.playUntil(() => roundOf(room.world).phase === RoundPhase.Over, { maxSeconds: 5 });
-    expect(await press(room, bea)).toMatchObject({ status: "refused", reason: "not-the-maker" });
-    expect(await press(room, ada)).toMatchObject({ status: "accepted" });
+    //  Its board gives the two friends no button: they press nothing.
+    await room.play(1);
+    expect(await press(room, bea!)).toMatchObject({ status: "refused", reason: "not-the-maker" });
+    expect(roundOf(room.world).phase).toBe(RoundPhase.Over);
+    const pressed = await room.playUntil(Promise.all(Array.from({ length: presses }, () => sendCommand(ada!.world, rounds.commands.start, {}))));
+    expect(pressed[0]).toMatchObject({ status: "accepted" });
+    //  Past the pace the room takes one page's presses at.
+    await room.play(1);
+    const { startedAt } = roundOf(room.world);
     expect(roundOf(room.world)).toMatchObject({ phase: RoundPhase.Ready, line: Line.Off });
+    expect(await press(room, ada!)).toMatchObject({ status: "refused", reason: "already-started" });
+    expect(roundOf(room.world).startedAt).toBe(startedAt);
     await room.play(readySeconds + 0.5);
     expect(roundOf(room.world).phase).toBe(RoundPhase.Storm);
+    expect(peopleOf(room.world)).toEqual(["Ada", "Bea", "Cal"]);
     expect(carsOf(room.world)).toHaveLength(8);
 }, 120_000);
 
 const farOf = (room: TestRoom, page: TestPage) => {
-    const { seed, startedAt } = roundOf(room.world);
-    const storm = readStorm(seed, readGameSeconds(room.world) - startedAt, makeStormMoment());
+    const { seed, storms, startedAt } = roundOf(room.world);
+    const storm = readStorm({ seed, storms }, 0, readGameSeconds(room.world) - startedAt, makeStormMoment());
     const { position, yaw } = readControlled(room.world, page.player, CarTrait)[0]!.get(CarTrait)!;
     const [dx, dz] = [storm.x - position.x, storm.z - position.z];
     const far = Math.hypot(dx, dz);

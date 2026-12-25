@@ -9,6 +9,7 @@ import {
     exp,
     float,
     floor,
+    Fn,
     fract,
     fwidth,
     length,
@@ -20,6 +21,7 @@ import {
     positionGeometry,
     positionWorld,
     pow,
+    property,
     reflect,
     select,
     sign,
@@ -34,11 +36,13 @@ import {
     vec3,
 } from "three/tsl";
 import { Vector2, Vector3 } from "three/webgpu";
-import { axleFront, axleRear, tireRadius } from "./carShape";
+import type { Hinge } from "./trucks/kind";
+import { axleFront, axleRear, iceCode, litCode, litGlow, tireRadius } from "./carShape";
 import { readGloss, readMirror } from "./mirror";
-import { cornerGoes, lampGoes, readBent, readCreases, readCrushed, readFolds, readRow, readSeen, Row, sideGoes, slotNode, turnBy } from "./carData";
+import { cornerGoes, kept, lampGoes, nameCells, readBent, readCreases, readCrushed, readFolds, readName, readNumber, readRow, readSeen, Row, sideGoes, slotNode, turnBy } from "./carData";
 import { readBoostLight } from "../effects/boost";
 import { readGrindLight } from "../effects/grind";
+import { readBefore } from "../storm/behind";
 
 //  How a car is lit: old paint under dust and mud, bare metal, lamps with a
 //  bulb in a dish, and glass that shows both the sky and the cabin.
@@ -46,9 +50,9 @@ import { readGrindLight } from "../effects/grind";
 type Any = any;
 /** Thin mud dries pale; where it is thick it stays dark. */
 export const mudColor = vec3(0.092, 0.06, 0.036);
-const dustColor = vec3(0.24, 0.178, 0.112);
+export const dustColor = vec3(0.24, 0.178, 0.112);
 
-const eyeWay = normalize(positionWorld.sub(cameraPosition)) as Any;
+export const eyeWay = normalize(positionWorld.sub(cameraPosition)) as Any;
 
 /** Where one body wears what: held in uniforms, so all bodies share shaders. */
 export interface Fit {
@@ -63,6 +67,9 @@ export interface Fit {
     /** The driver's name on the back window: y, how wide. */
     name: [number, number];
     wipers: { front: [[number, number, number], [number, number, number]]; rear: [number, number, number] };
+    /** A sold truck's own moving parts (trucks/kind.ts), and whether they go with its top. */
+    hinge?: Hinge | undefined;
+    foldsSwings?: boolean | undefined;
 }
 const held = (...n: number[]) => (n.length > 2 ? uniform(new Vector3(...n)) : uniform(new Vector2(...n))) as Any;
 
@@ -73,14 +80,14 @@ export interface SkinSheets {
     words: Texture;
 }
 
-function place(material: MeshBasicNodeMaterial | MeshLambertNodeMaterial | MeshStandardNodeMaterial, neck: Any, foot: Any, isSkin = false) {
-    const bent = readBent(neck, foot, isSkin);
+function place(material: MeshBasicNodeMaterial | MeshLambertNodeMaterial | MeshStandardNodeMaterial, neck: Any, foot: Any, fit: Fit, isSkin = false) {
+    const bent = readBent(neck, foot, isSkin, fit);
     material.positionNode = turnBy(readRow, Row.Body, bent.place, 1);
     //  The pixel's own normal, in the car's space.
-    const way = varying(bent.normal) as Any;
+    const way = bent.normal as Any;
     return { normal: normalize(isSkin ? way.add(readFolds(positionGeometry).mul(bent.dent)) : way) as Any, bend: bent.bend };
 }
-const toWorld = (normal: Any) => normalize(turnBy(readSeen, Row.Body, normal, 0)) as Any;
+export const toWorld = (normal: Any) => normalize(turnBy(readSeen, Row.Body, normal, 0)) as Any;
 
 /** Where mud flies: up from each wheel and back, and off the sills. */
 const readMud = (at: Any, grime: Any) => {
@@ -99,13 +106,13 @@ const readMud = (at: Any, grime: Any) => {
     const spots = smoothstep(much.oneMinus().sub(0.05), much.oneMinus().add(0.07), grime.r.mul(0.93).add(0.02)).mul(smoothstep(0.02, 0.12, much));
     return { film, spots, all: max(film, spots) } as { film: Any; spots: Any; all: Any };
 };
-const layMud = (color: Any, mud: { film: Any; spots: Any }, grime: Any, share: Any = float(1)) => {
+export const layMud = (color: Any, mud: { film: Any; spots: Any }, grime: Any, share: Any = float(1)) => {
     const thick = mix(mudColor, mudColor.mul(1.9), smoothstep(0.45, 0.95, grime.g)) as Any;
     const thin = mix(thick, dustColor.mul(0.72), smoothstep(0.75, 0.25, mud.film)) as Any;
     return mix(mix(color, dustColor.mul(0.62), mud.film.mul(share)), thin, mud.spots.mul(share).mul(0.93)) as Any;
 };
 /** The dirt's own sheet laid on from the side, the top or the end. */
-const readGrimeAt = (at: Any, way: Any) => {
+export const readGrimeAt = (at: Any, way: Any) => {
     const a = abs(way) as Any;
     const isSide = step(max(a.y, a.z), a.x);
     const isTop = step(a.z, a.y).mul(isSide.oneMinus());
@@ -126,11 +133,11 @@ const ownLight = 0.1;
 /** 1 for a car the wind has: over the dust and the trees it stands in the open
  *  sky, whose light runs round its edges and brings its paint back. */
 const aloft = smoothstep(6, 15, positionWorld.y) as Any;
-const readRim = (world: Any) => pow(clamp(dot(eyeWay.negate(), world), 0, 1).oneMinus(), 2.2).mul(aloft) as Any;
+export const readRim = (world: Any) => pow(clamp(dot(eyeWay.negate(), world), 0, 1).oneMinus(), 2.2).mul(aloft) as Any;
 
 export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const material = new MeshStandardNodeMaterial();
-    const { normal: smoothWay, bend } = place(material, neck, foot, true);
+    const { normal: smoothWay, bend } = place(material, neck, foot, fit, true);
     const at = positionGeometry as Any;
     const where = uv() as Any;
     const tone = attribute("tone", "vec4") as Any;
@@ -162,15 +169,17 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     material.normalNode = transformNormalToView(world);
 
     const row = readSeen(Row.Tint) as Any;
+    //  A panel the maker gave a color of its own keeps it: white takes the driver's paint.
+    const own = select(min(min(tone.r, tone.g), tone.b).greaterThan(0.98), row.rgb, tone.rgb.mul(tone.rgb)) as Any;
     const panel = floor(make.x.mul(255).add(0.5)) as Any;
     const style = row.w as Any;
-    const lum = dot(row.rgb, vec3(0.3, 0.6, 0.1)) as Any;
+    const lum = dot(own, vec3(0.3, 0.6, 0.1)) as Any;
     //  Sun has bleached what looks up; one panel came off another car.
-    let color: Any = mix(row.rgb, vec3(lum), 0.06).mul(mix(0.54, 0.92, smoothstep(0.08, 0.92, broad.g.mul(0.65).add(grime.g.mul(0.35)))));
+    let color: Any = mix(own, vec3(lum), 0.06).mul(mix(0.54, 0.92, smoothstep(0.08, 0.92, broad.g.mul(0.65).add(grime.g.mul(0.35)))));
     //  Where the polish wore off, the paint has gone chalky in patches with
     //  soft edges: paler, dull, still its own color.
     const chalk = smoothstep(0.52, 0.74, broad.r.mul(0.62).add(grime.g.mul(0.38))).mul(smoothstep(-0.2, 0.8, way.y).mul(0.65).add(0.3)) as Any;
-    color = mix(color, color.mul(0.86).add(mix(vec3(lum), row.rgb, 0.7).mul(0.12)).add(0.024), chalk.mul(0.4));
+    color = mix(color, color.mul(0.86).add(mix(vec3(lum), own, 0.7).mul(0.12)).add(0.024), chalk.mul(0.4));
     //  Years of dirt sit where no cloth gets: along trim, seals and seams.
     const corner = smoothstep(0.84, 0.4, tone.a.add(grime.g.sub(0.5).mul(0.25)).sub(here.b.mul(0.16))) as Any;
     color = mix(color, color.mul(0.3).add(vec3(0.03, 0.021, 0.012)), corner.mul(0.75));
@@ -183,7 +192,7 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const other = style.greaterThan(9.5).select(vec3(0.34, 0.335, 0.31), vec3(0.15, 0.145, 0.14)) as Any;
     color = mix(color, other, odd.mul(panel.greaterThan(0.5).select(0.94, 0)));
     //  The number each car wears on its doors, sprayed on by hand.
-    const mark = readSeen(Row.Worn).w as Any;
+    const mark = readNumber(readSeen(Row.Worn).w) as Any;
     const cell = (spot: Any) => (texture(sheets.numbers) as Any).sample(vec2(mark.mod(4).add(spot.x).div(4), float(1).sub(floor(mark.div(4)).add(spot.y.oneMinus()).div(3)))).r;
     const door = held(...fit.number);
     const gate = held(...fit.gate);
@@ -255,7 +264,7 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
         .add(color.mul(readMirror(normalize(world.add(vec3(0, 0.22, 0))), float(0.8))).mul(tone.a).mul(shut).mul(0.7))
         //  In the storm's shade the light is all one blue-gray, and paints
         //  sink into it. Clean paint keeps a little of its own color there.
-        .add(color.mul(row.rgb).mul(dull.oneMinus().max(0)).mul(tone.a).mul(lum.mul(-0.75).add(1)).mul(aloft.mul(2.2).add(1)).mul(ownLight))
+        .add(color.mul(own).mul(dull.oneMinus().max(0)).mul(tone.a).mul(lum.mul(-0.75).add(1)).mul(aloft.mul(2.2).add(1)).mul(ownLight))
         .add(color.mul(0.75).add(0.02).mul(vec3(1.25, 0.95, 0.7)).mul(readRim(world)))
         //  The light of the sparks that jump off it.
         .add(color.mul(0.8).add(0.03).mul((readGrindLight(world) as Any).add(readBoostLight(at, smoothWay))));
@@ -265,7 +274,7 @@ export function makeSkin(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
 /** Everything bolted on or sat in: rubber, metal, cloth, lamps, a driver. */
 export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const material = new MeshStandardNodeMaterial();
-    const { normal: way, bend } = place(material, neck, foot);
+    const { normal: way, bend } = place(material, neck, foot, fit);
     const at = positionGeometry as Any;
     const tone = attribute("tone", "vec4") as Any;
     const make = attribute("make", "vec4") as Any;
@@ -288,13 +297,11 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const plain = tone.rgb.mul(tone.rgb) as Any;
     const worn = smoothstep(0.62, 0.7, make.y.mul(0.45).add(grime.g.mul(0.3)).add(grime.b.mul(0.4)).add(bend.mul(0.3))) as Any;
     const isMetal = is(1) as Any;
-    let color: Any = mix(plain, isMetal.select(vec3(0.16, 0.075, 0.035), plain.mul(1.9).add(0.03)), worn.mul(0.75));
-    color = is(7).select(mix(row.rgb.mul(0.32), vec3(0.085, 0.078, 0.068), 0.6), color);
-    //  Hay: long pale straws over dark gaps, crossing at a slant.
-    const over = at.y.add(at.x.mul(0.45)) as Any;
-    const long = at.z.add(at.x.mul(0.3)) as Any;
-    const straw = max(grimeSheet.sample(vec2(over.mul(14).add(long.mul(2)), long.mul(1.3))).g, grimeSheet.sample(vec2(over.mul(11).sub(long.mul(3.4)), long.mul(1.2).add(0.4))).g) as Any;
-    color = is(13).select(plain.mul(mix(0.45, 1.35, smoothstep(0.3, 0.85, straw))), color);
+    const lit = readShut(at, 0.9);
+    const dull = max(mud, dust) as Any;
+    material.aoNode = tone.a.mul(lit);
+    material.roughnessNode = clamp(mix(make.w.add(grime.g.sub(0.5).mul(0.2)), float(0.96), dull), 0.12, 1);
+    material.metalness = 0;
     const spot = uv() as Any;
     //  A crushed corner's lamp is out, and half its lens is gone.
     const taken = at.z.lessThan(0).select(at.x.lessThan(0).select(corner.x, corner.y), at.x.lessThan(0).select(corner.z, corner.w)) as Any;
@@ -304,70 +311,84 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const isClear = between(spot.y, 0.34, 0.5) as Any;
     const isEdge = max(between(spot.y, 0.325, 0.345), between(spot.y, 0.495, 0.515)) as Any;
     const lens = mix(vec3(0.075, 0.002, 0.0015), vec3(0.26, 0.23, 0.19), isClear).mul(rib.mul(0.45).add(0.62)).mul(isEdge.mul(0.85).oneMinus()) as Any;
-    const hole = isLit.oneMinus().mul(smoothstep(0.4, 0.44, grimeSheet.sample(spot.mul(vec2(0.21, 0.33)).add(readSeen(Row.Worn).w.mul(0.37))).g)) as Any;
-    color = is(4).select(mix(lens, vec3(0.012, 0.011, 0.011), hole), is(5).select(vec3(0.3, 0.085, 0.006).mul(rib.mul(0.4).add(0.6)), color));
-    //  A head lamp that is out is an empty dish.
-    color = is(2).or(is(3)).select(mix(vec3(0.035, 0.033, 0.03), color, isLit), color);
-    //  The plate's number.
-    const mark = readSeen(Row.Worn).w as Any;
-    const plateSpot = vec2(at.x.div(0.2).add(0.5), at.y.sub(held(fit.plate, 0).x).div(0.125).add(0.5)) as Any;
-    const digits = (texture(sheets.numbers) as Any).sample(vec2(mark.mod(4).add(clamp(plateSpot.x, 0.01, 0.99)).div(4), float(1).sub(floor(mark.div(4)).add(clamp(plateSpot.y, 0.01, 0.99).oneMinus()).div(3)))).r.mul(between(plateSpot.x, 0, 1)).mul(between(plateSpot.y, 0, 1)) as Any;
-    color = is(10).select(mix(vec3(0.6, 0.58, 0.5), vec3(0.03, 0.04, 0.09), digits), color);
-    color = mix(color, dustColor.mul(0.8), dust.mul(code.greaterThan(1.5).and(code.lessThan(12.5)).select(0.35, 1)));
-    const lit = readShut(at, 0.9);
-    material.colorNode = layMud(color, splash, grime, share).mul(mix(0.35, 1, smoothstep(0.05, 0.5, tone.a))).mul(lit);
-    material.aoNode = tone.a.mul(lit);
-    const dull = max(mud, dust) as Any;
-    material.roughnessNode = clamp(mix(make.w.add(grime.g.sub(0.5).mul(0.2)), float(0.96), dull), 0.12, 1);
-    material.metalness = 0;
-    const facing = clamp(dot(eyeWay.negate(), world), 0, 1) as Any;
-    const mirror = readMirror(reflect(eyeWay, world), clamp(make.w, 0.05, 1)) as Any;
-    const isLens = is(4).or(is(5)) as Any;
-    const sheen = isMetal.select(plain.mul(0.95).add(0.03), vec3(isLens.select(0.045, 0.012)).add(pow(facing.oneMinus(), 4).mul(isLens.select(0.5, make.w.oneMinus().mul(0.35).add(0.04))))) as Any;
-    let glow: Any = mirror.mul(sheen).mul(dull.oneMinus()).mul(worn.mul(0.5).oneMinus()).mul(tone.a.mul(tone.a)).mul(lit);
-    //  Lamps. A dish burns by how squarely it is looked into.
-    const off = spot.sub(0.5).mul(2) as Any;
-    const far = length(off) as Any;
-    const flute = abs(fract(off.x.mul(4.5)).sub(0.5)).mul(2) as Any;
-    const isLeft = step(at.x, 0) as Any;
-    const aim = pow(facing, 2) as Any;
-    const dish = vec3(1.5, 1.18, 0.74).mul(aim.mul(1.35).add(0.06)).mul(flute.mul(0.75).add(0.3)).mul(exp(far.mul(far).mul(-4.6)).mul(1.7).add(smoothstep(1, 0.72, far).mul(0.13))) as Any;
-    glow = is(4).or(is(2)).select(glow.mul(hole.oneMinus()), glow);
-    glow = is(2).select(mirror.mul(mix(0.5, 0.2, smoothstep(0.35, 1, far))).mul(mix(hole.oneMinus().mul(0.4), 1, isLit)).add(dish.mul(isLit)), glow);
-    const flare = max(lamps.y.sub(1), 0) as Any;
-    glow = is(2).select(glow.add(dish.mul(isLit).mul(flare).mul(1.6)), glow);
-    glow = is(3).select(vec3(9.5, 7.4, 4.8).mul(isLit).mul(flare.mul(1.5).add(1)).add(0.05), glow);
-    glow = is(8).select(vec3(3.4, 2.3, 1.05).mul(lamps.y.mul(0.8).add(0.2)).mul(aim.mul(0.8).add(0.2)), glow);
-    const bulbAt = (y: number, tall: number) => exp(length(vec2(spot.x.sub(0.42).mul(0.75), spot.y.sub(y).mul(tall))).pow(2).mul(-14)) as Any;
-    const brake = lamps.x as Any;
-    const burn = bulbAt(0.76, 1.15).mul(brake.mul(8).add(0.12)).add(bulbAt(0.16, 1.7).mul(brake.mul(4).add(0.08))) as Any;
-    glow = is(4).select(glow.add(vec3(1.0, 0.03, 0.006).mul(burn.mul(isLit).mul(isClear.mul(0.9).oneMinus()).mul(rib.mul(0.5).add(0.6)))).add(vec3(0.02, 0.0006, 0.0003).mul(isLit)), glow);
-    const blink = mix(lamps.w, lamps.z, isLeft) as Any;
-    glow = is(5).select(glow.add(vec3(1.7, 0.5, 0.02).mul(blink).mul(rib.mul(0.6).add(0.5)).mul(exp(length(spot.sub(0.5)).pow(2).mul(-5)).add(0.25))).add(vec3(0.05, 0.017, 0.001)), glow);
-    glow = is(6).select(vec3(0.08, 0.9, 0.42).mul(step(0.5, fract(at.y.mul(70))).mul(0.6).add(0.4)), glow);
-    glow = is(9).select(mirror.mul(0.85), glow);
-    //  The instrument's lamp and its lens burn in the driver's color.
-    const risen = readSeen(Row.Mast).x as Any;
-    const own = mix(row.rgb.div(max(max(row.r, row.g), max(row.b, 0.05))), vec3(1), 0.0).pow(1.6) as Any;
-    glow = is(11).select(own.mul(risen.mul(risen).mul(1.7).add(0.05)), glow);
-    glow = is(12).select(mirror.mul(0.4).add(own.mul(risen.mul(risen)).mul(aim.mul(12).add(1.5))), glow);
-    //  Daylight through the panes falls on whoever sits there.
-    const rig = floor(make.z.mul(255).add(0.5)) as Any;
-    const isPerson = rig.equal(3).or(rig.equal(11)) as Any;
-    const window = readMirror(normalize(world.add(vec3(0, 0.35, 0))), float(0.9)).mul(1.1).add(vec3(0.05, 0.056, 0.064)) as Any;
-    glow = isPerson.select(glow.mul(0.3).add(color.mul(window).mul(smoothstep(0.05, 0.75, tone.a).mul(0.8).add(0.2)).mul(way.z.mul(-0.35).add(way.y.mul(0.3)).add(0.65))), glow);
-    //  Thrown, the floor pan turns to a bright ground: its own shade was
-    //  worked out for a car that stands on its wheels.
-    const belly = smoothstep(0.66, 0.5, at.y).mul(smoothstep(-0.15, -0.65, way.y)) as Any;
-    glow = glow.add(color.add(0.012).mul(readMirror(world, float(0.9)).add(vec3(0.16, 0.13, 0.1))).mul(belly).mul(mix(0.7, 2.5, smoothstep(0.2, 0.8, grime.g))));
-    material.emissiveNode = glow.add(color.add(0.05).mul(vec3(0.9, 0.7, 0.52)).mul(readRim(world))).add(color.add(0.02).mul(tone.a).mul(readGrindLight(world))).add(color.mul(is(4).select(5, 1)).add(0.012).mul(readBoostLight(at, way)));
+    const hole = isLit.oneMinus().mul(smoothstep(0.4, 0.44, grimeSheet.sample(spot.mul(vec2(0.21, 0.33)).add(readNumber(readSeen(Row.Worn).w).mul(0.37))).g)) as Any;
+    const plateFoot = held(fit.plate, 0);
+    //  Its own color, which the light it gives back reads: three works the color out first.
+    const base = property("vec3", "partsBase") as Any;
+    material.colorNode = Fn(() => {
+        let color: Any = kept(mix(plain, isMetal.select(vec3(0.16, 0.075, 0.035), plain.mul(1.9).add(0.03)), worn.mul(0.75)));
+        color = kept(is(7).select(mix(row.rgb.mul(0.32), vec3(0.085, 0.078, 0.068), 0.6), color));
+        //  Hay: long pale straws over dark gaps, crossing at a slant.
+        const over = at.y.add(at.x.mul(0.45)) as Any;
+        const long = at.z.add(at.x.mul(0.3)) as Any;
+        const straw = max(grimeSheet.sample(vec2(over.mul(14).add(long.mul(2)), long.mul(1.3))).g, grimeSheet.sample(vec2(over.mul(11).sub(long.mul(3.4)), long.mul(1.2).add(0.4))).g) as Any;
+        color = kept(is(13).select(plain.mul(mix(0.45, 1.35, smoothstep(0.3, 0.85, straw))), color));
+        color = kept(is(4).select(mix(lens, vec3(0.012, 0.011, 0.011), hole), is(5).select(vec3(0.3, 0.085, 0.006).mul(rib.mul(0.4).add(0.6)), color)));
+        //  A head lamp that is out is an empty dish.
+        color = kept(is(2).or(is(3)).select(mix(vec3(0.035, 0.033, 0.03), color, isLit), color));
+        //  The plate's number.
+        const mark = readNumber(readSeen(Row.Worn).w) as Any;
+        const plateSpot = vec2(at.x.div(0.2).add(0.5), at.y.sub(plateFoot.x).div(0.125).add(0.5)) as Any;
+        const digits = (texture(sheets.numbers) as Any).sample(vec2(mark.mod(4).add(clamp(plateSpot.x, 0.01, 0.99)).div(4), float(1).sub(floor(mark.div(4)).add(clamp(plateSpot.y, 0.01, 0.99).oneMinus()).div(3)))).r.mul(between(plateSpot.x, 0, 1)).mul(between(plateSpot.y, 0, 1)) as Any;
+        color = kept(is(10).select(mix(vec3(0.6, 0.58, 0.5), vec3(0.03, 0.04, 0.09), digits), color));
+        color = kept(mix(color, dustColor.mul(0.8), dust.mul(code.greaterThan(1.5).and(code.lessThan(12.5)).select(0.35, 1))));
+        base.assign(color);
+        return layMud(color, splash, grime, share).mul(mix(0.35, 1, smoothstep(0.05, 0.5, tone.a))).mul(lit);
+    })();
+    material.emissiveNode = Fn(() => {
+        const facing = clamp(dot(eyeWay.negate(), world), 0, 1) as Any;
+        const mirror = readMirror(reflect(eyeWay, world), clamp(make.w, 0.05, 1)) as Any;
+        const isLens = is(4).or(is(5)) as Any;
+        const sheen = isMetal.select(plain.mul(0.95).add(0.03), vec3(isLens.select(0.045, 0.012)).add(pow(facing.oneMinus(), 4).mul(isLens.select(0.5, make.w.oneMinus().mul(0.35).add(0.04))))) as Any;
+        let glow: Any = kept(mirror.mul(sheen).mul(dull.oneMinus()).mul(worn.mul(0.5).oneMinus()).mul(tone.a.mul(tone.a)).mul(lit));
+        //  Lamps. A dish burns by how squarely it is looked into.
+        const off = spot.sub(0.5).mul(2) as Any;
+        const far = length(off) as Any;
+        const flute = abs(fract(off.x.mul(4.5)).sub(0.5)).mul(2) as Any;
+        const isLeft = step(at.x, 0) as Any;
+        const aim = pow(facing, 2) as Any;
+        const dish = vec3(1.5, 1.18, 0.74).mul(aim.mul(1.35).add(0.06)).mul(flute.mul(0.75).add(0.3)).mul(exp(far.mul(far).mul(-4.6)).mul(1.7).add(smoothstep(1, 0.72, far).mul(0.13))) as Any;
+        glow = kept(is(4).or(is(2)).select(glow.mul(hole.oneMinus()), glow));
+        glow = kept(is(2).select(mirror.mul(mix(0.5, 0.2, smoothstep(0.35, 1, far))).mul(mix(hole.oneMinus().mul(0.4), 1, isLit)).add(dish.mul(isLit)), glow));
+        const flare = max(lamps.y.sub(1), 0) as Any;
+        glow = kept(is(2).select(glow.add(dish.mul(isLit).mul(flare).mul(1.6)), glow));
+        glow = kept(is(3).select(vec3(9.5, 7.4, 4.8).mul(isLit).mul(flare.mul(1.5).add(1)).add(0.05), glow));
+        //  A window with somebody home: its own color, burning.
+        glow = kept(is(litCode).select(plain.mul(litGlow).mul(facing.mul(0.35).add(0.65)), glow));
+        glow = kept(is(8).select(vec3(3.4, 2.3, 1.05).mul(lamps.y.mul(0.8).add(0.2)).mul(aim.mul(0.8).add(0.2)), glow));
+        const bulbAt = (y: number, tall: number) => exp(length(vec2(spot.x.sub(0.42).mul(0.75), spot.y.sub(y).mul(tall))).pow(2).mul(-14)) as Any;
+        const brake = lamps.x as Any;
+        const burn = bulbAt(0.76, 1.15).mul(brake.mul(8).add(0.12)).add(bulbAt(0.16, 1.7).mul(brake.mul(4).add(0.08))) as Any;
+        glow = kept(is(4).select(glow.add(vec3(1.0, 0.03, 0.006).mul(burn.mul(isLit).mul(isClear.mul(0.9).oneMinus()).mul(rib.mul(0.5).add(0.6)))).add(vec3(0.02, 0.0006, 0.0003).mul(isLit)), glow));
+        const blink = mix(lamps.w, lamps.z, isLeft) as Any;
+        glow = kept(is(5).select(glow.add(vec3(1.7, 0.5, 0.02).mul(blink).mul(rib.mul(0.6).add(0.5)).mul(exp(length(spot.sub(0.5)).pow(2).mul(-5)).add(0.25))).add(vec3(0.05, 0.017, 0.001)), glow));
+        glow = kept(is(6).select(vec3(0.08, 0.9, 0.42).mul(step(0.5, fract(at.y.mul(70))).mul(0.6).add(0.4)), glow));
+        glow = kept(is(9).select(mirror.mul(0.85), glow));
+        //  The instrument's lamp and its lens burn in the driver's color.
+        const risen = readSeen(Row.Mast).x as Any;
+        const own = mix(row.rgb.div(max(max(row.r, row.g), max(row.b, 0.05))), vec3(1), 0.0).pow(1.6) as Any;
+        glow = kept(is(11).select(own.mul(risen.mul(risen).mul(1.7).add(0.05)), glow));
+        glow = kept(is(12).select(mirror.mul(0.4).add(own.mul(risen.mul(risen)).mul(aim.mul(12).add(1.5))), glow));
+        //  Daylight through the panes falls on whoever sits there.
+        const rig = floor(make.z.mul(255).add(0.5)) as Any;
+        const isPerson = rig.equal(3).or(rig.equal(11)) as Any;
+        const window = readMirror(normalize(world.add(vec3(0, 0.35, 0))), float(0.9)).mul(1.1).add(vec3(0.05, 0.056, 0.064)) as Any;
+        glow = kept(isPerson.select(glow.mul(0.3).add(base.mul(window).mul(smoothstep(0.05, 0.75, tone.a).mul(0.8).add(0.2)).mul(way.z.mul(-0.35).add(way.y.mul(0.3)).add(0.65))), glow));
+        //  Ice cream that ran down the body is as soft as the scoops it ran from (makeGear in gear.ts).
+        glow = kept(is(iceCode).select(glow.add(base.mul(window.mul(tone.a).mul(1.3).add(0.17))), glow));
+        //  Thrown, the floor pan turns to a bright ground: its own shade was
+        //  worked out for a car that stands on its wheels.
+        const belly = smoothstep(0.66, 0.5, at.y).mul(smoothstep(-0.15, -0.65, way.y)) as Any;
+        glow = kept(glow.add(base.add(0.012).mul(readMirror(world, float(0.9)).add(vec3(0.16, 0.13, 0.1))).mul(belly).mul(mix(0.7, 2.5, smoothstep(0.2, 0.8, grime.g)))));
+        return glow.add(base.add(0.05).mul(vec3(0.9, 0.7, 0.52)).mul(readRim(world))).add(base.add(0.02).mul(tone.a).mul(readGrindLight(world))).add(base.mul(is(4).select(5, 1)).add(0.012).mul(readBoostLight(at, way)));
+    })();
     return material;
 }
 
 /** Panes and lamp covers: the sky on them, dust in them, the cabin behind. */
 export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-    const { normal: smoothWay, bend } = place(material, neck, foot);
+    const { normal: smoothWay, bend } = place(material, neck, foot, fit);
     const at = positionGeometry as Any;
     const make = attribute("make", "vec4") as Any;
     const code = floor(make.x.mul(255).add(0.5)) as Any;
@@ -394,12 +415,12 @@ export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const edge = isCover.select(float(0), smoothstep(1.28, 1.08, at.y).mul(0.22)) as Any;
     const dust = clamp(film.add(edge).mul(swept.mul(0.86).oneMinus()).add(ridge.mul(grime.g)), 0, 0.85).mul(isCover.select(0.35, 1)) as Any;
     //  The driver's name along the top of the back window.
-    const cell = readSeen(Row.Worn).w.add(8) as Any;
+    const cell = readName(readSeen(Row.Worn).w).add(nameCells.signs) as Any;
     const label = held(...fit.name);
     const nameAt = vec2(at.x.div(label.y).add(0.5), at.y.sub(label.x).div(label.y.mul(0.228)).add(0.5)) as Any;
     const isName = between(nameAt.x, 0, 1).mul(between(nameAt.y, 0, 1)).mul(is(2).select(1, 0)) as Any;
     const letter = clamp(nameAt, 0.004, 0.996) as Any;
-    const name = (texture(sheets.words) as Any).sample(vec2(cell.mod(2).add(letter.x).div(2), float(1).sub(floor(cell.div(2)).add(letter.y.oneMinus()).div(10)))).r.mul(isName).mul(0.8) as Any;
+    const name = (texture(sheets.words) as Any).sample(vec2(cell.mod(2).add(letter.x).div(2), float(1).sub(floor(cell.div(2)).add(letter.y.oneMinus()).div(nameCells.rows)))).r.mul(isName).mul(0.8) as Any;
     //  Struck glass: rays out from the blow, and rings between them.
     const hit = vec2(at.x.sub(0.2), at.y.sub(1.3)) as Any;
     const round = length(hit) as Any;
@@ -435,15 +456,20 @@ export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     const own = row.rgb.div(max(max(row.r, row.g), max(row.b, 0.05))).pow(1.6) as Any;
     const halo = pow(clamp(float(1).sub(length(spot.sub(0.5)).mul(2)), 0, 1), 2.4) as Any;
     material.colorNode = isGlow.select(own.mul(2.2).add(0.05), mix(light, vec3(0.6, 0.57, 0.49), white).div(max(seen, 0.02)));
-    material.opacityNode = isGlow.select(halo.mul(0.6).mul(readSeen(Row.Mast).x.pow(3)), seen.mul(isLeft));
+    //  Drawn after the storm, so what stands behind it goes with the truck.
+    const before = varying(readBefore(positionWorld)) as Any;
+    material.opacityNode = isGlow.select(halo.mul(0.6).mul(readSeen(Row.Mast).x.pow(3)), seen.mul(isLeft)).mul(before);
     //  Its card faces the lens, and never gets smaller than the eye can find.
-    const placed = material.positionNode as Any;
+    const stood = material.positionNode as Any;
     const flat = uv().sub(0.5) as Any;
     const seenFrom = cameraViewMatrix as Any;
     const right = vec3(seenFrom.element(0).x, seenFrom.element(1).x, seenFrom.element(2).x) as Any;
     const over = vec3(seenFrom.element(0).y, seenFrom.element(1).y, seenFrom.element(2).y) as Any;
-    const wide = max(length(placed.sub(cameraPosition)).mul(0.034), 0.6) as Any;
-    material.positionNode = isGlowCorner.select(placed.add(right.mul(flat.x).add(over.mul(flat.y)).mul(wide)), placed);
+    material.positionNode = Fn(() => {
+        const placed = kept(stood);
+        const wide = max(length(placed.sub(cameraPosition)).mul(0.034), 0.6) as Any;
+        return isGlowCorner.select(placed.add(right.mul(flat.x).add(over.mul(flat.y)).mul(wide)), placed);
+    })();
     return material;
 }
 

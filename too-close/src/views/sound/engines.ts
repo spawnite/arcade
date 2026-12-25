@@ -1,7 +1,7 @@
 import { exponential, readInput } from "@spawnite/engine/core";
 import { car as drive, CarMode } from "../../car/drive";
 import { driving } from "../../car/inputs";
-import { RoundPhase } from "../../round/roundRecord";
+import { canDriveIn } from "../../round/roundRecord";
 import { shown, type ShownCar } from "../scene";
 import { clamp, findCar, readPan, type Loop, type Mix } from "./mix";
 
@@ -23,7 +23,7 @@ class Transmission {
         const pace = Math.min(drive.boostTopSpeed + 2, Math.abs(car.speed));
         const seconds = Math.max(0.001, shown.delta);
         const pull = car.isMine
-            ? shown.phase === RoundPhase.Storm ? clamp(throttle ?? readInput(car.entity, driving.inputs.throttle)) : 0
+            ? canDriveIn(shown.phase) ? clamp(throttle ?? readInput(car.entity, driving.inputs.throttle)) : 0
             : clamp((pace - this.speed) / (seconds * drive.push) + 0.35);
         this.speed = pace;
         const boost = car.isBoosting && car.boost > 0.02 ? 1 : 0;
@@ -97,7 +97,7 @@ class Boost {
     }
 
     step(mine: ShownCar, now: number) {
-        const canDrive = shown.phase === RoundPhase.Storm && mine.mode !== CarMode.Lifted;
+        const canDrive = canDriveIn(shown.phase) && mine.mode !== CarMode.Lifted;
         const airborne = mine.mode === CarMode.Air || mine.above > 0.12;
         // Holding boost on an empty tank burns each tick of refill. Let the
         // sputter finish before another short charge can fire the intake.

@@ -8,6 +8,7 @@ import { game } from "../src/game";
 import { room as declared } from "../src/room";
 import { decideFill, Fill, readRest, stopsAt } from "../src/round/fill";
 import { After, findRound, overSeconds, RoundPhase, RoundTrait, StandingTrait, stormSeconds } from "../src/round/roundRecord";
+import { readWay } from "../src/round/way";
 import { makeStormMoment, readStorm } from "../src/storm/path";
 
 const running = { isRunning: true, left: 180, free: 11, isAsked: false, isResting: false, isCancelled: false };
@@ -44,6 +45,20 @@ it("lets the quick queue fill a match that runs", () => {
     expect(declared.queues!.quick).toMatchObject({ backfill: "manual", minPlayers: 1, waitForFullSeconds: 10 });
 });
 
+it("keeps both queues such that a running match may ask for people, under the names the platform knows", () => {
+    const { quick, royale } = declared.queues!;
+    for (const queue of [quick, royale]) {
+        expect(queue).toMatchObject({ backfill: "manual", minPlayers: 1 });
+        //  Either one switches a room's own asks off.
+        expect(queue).not.toHaveProperty("teams");
+        expect(queue).not.toHaveProperty("skill");
+    }
+    expect(Object.keys(declared.queues!)).toEqual(["quick", "royale"]);
+    //  Longer than a room takes from its match to its first ask, or two strangers seconds apart get two rooms.
+    expect(royale!.waitForFullSeconds).toBeGreaterThanOrEqual(5);
+    expect(royale!.waitForFullSeconds).toBeLessThanOrEqual(10);
+});
+
 const names = ["Ada", "Bea", "Cal", "Dot", "Eli", "Fay", "Gus", "Hal", "Ivy", "Jon", "Kit", "Lou"];
 const roundOf = (world: World) => findRound(world)!.get(RoundTrait)!;
 const carsOf = (world: World) => world.query(StandingTrait).map((car) => car.get(StandingTrait)!);
@@ -67,8 +82,8 @@ it("gives whoever comes late a computer driver's place, beside the storm", async
     expect(carsOf(storm.world)).toHaveLength(8);
     const bea = await storm.joinPage({ name: "Bea" });
     await storm.play(0.5);
-    const { seed, startedAt } = roundOf(storm.world);
-    const at = readStorm(seed, readGameSeconds(storm.world) - startedAt, makeStormMoment());
+    const { seed, storms, startedAt } = roundOf(storm.world);
+    const at = readStorm({ seed, storms }, 0, readGameSeconds(storm.world) - startedAt, makeStormMoment());
     const { position } = readControlled(storm.world, bea.player, CarTrait)[0]!.get(CarTrait)!;
     const far = Math.hypot(at.x - position.x, at.z - position.z);
     expect(far).toBeGreaterThan(80);
@@ -131,5 +146,5 @@ it("keeps the final board as it is for one who comes on it, and sends them on wi
     expect(peopleOf(storm.world)).toEqual(["Ada", "Bea"]);
     await storm.play(4);
     //  Both were sent together. No lobby stands behind this room, so the way back is refused.
-    expect(carsOf(storm.world).filter((car) => car.isPerson).map((car) => car.after)).toEqual([After.Refused, After.Refused]);
+    expect(storm.pages.map((page) => readWay(page.player))).toEqual([After.Refused, After.Refused]);
 }, 60_000);

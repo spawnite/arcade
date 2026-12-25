@@ -1,4 +1,4 @@
-import { axleFront, axleRear } from "./carShape";
+import { axleFront, axleRear, litCode } from "./carShape";
 import type { PackedMesh } from "./carFile";
 import type { Fit } from "./carSkin";
 
@@ -90,7 +90,7 @@ function joinPieces(pieces: readonly BarePiece[], fit: Fit, foot: Foot) {
                         }
                     } else if (part === is.bolted) {
                         const isOutside = Math.max(Math.abs(x) - 0.8, y - fit.out[0], Math.abs(z) - 1.95) > 0 || (z >= fit.out[1] && y >= 0.64);
-                        const wears = code < 1.5 ? 1 : code < 3.5 ? 0 : code < 5.5 ? 0.35 : code < 9.5 ? 0 : code > 12.5 ? 1 : 0.6;
+                        const wears = code < 1.5 ? 1 : code < 3.5 ? 0 : code < 5.5 ? 0.35 : code < 9.5 ? 0 : code === litCode ? 0 : code > 12.5 ? 1 : 0.6;
                         mud *= Math.max(isOutside ? 1 : 0, ease(0.75, 0.5, y)) * wears * ease(0.1, 0.5, shade);
                         shade = (0.35 + 0.65 * ease(0.05, 0.5, shade)) * shut;
                         gloss = code === 9 ? 1 : code === 1 ? 0.45 : code === 4 || code === 5 ? 0.3 : (1 - (make[c * 4 + 3]! / 255)) * 0.18;
@@ -113,7 +113,7 @@ function joinPieces(pieces: readonly BarePiece[], fit: Fit, foot: Foot) {
                         mud = 0.42 + ease(0.24, 0.42, far) * 0.38;
                         gloss = code === 1 ? 0.2 : 0.02;
                     }
-                    lists.tone.push(part === is.skin ? 1 : (tone[c * 4]! / 255), part === is.skin ? 1 : (tone[c * 4 + 1]! / 255), part === is.skin ? 1 : (tone[c * 4 + 2]! / 255), shade);
+                    lists.tone.push(tone[c * 4]! / 255, tone[c * 4 + 1]! / 255, tone[c * 4 + 2]! / 255, shade);
                     lists.make.push(code / 255, Math.min(1, mud), rig / 255, gloss);
                     lists.ink.push(write[0]!, write[1]!, write[2]!, part + kind * 8);
                 }

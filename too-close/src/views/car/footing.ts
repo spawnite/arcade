@@ -6,6 +6,7 @@ import { most } from "./carData";
 import { tireRadius } from "./carShape";
 import { readDrawn, readSoft } from "./ride";
 import { often } from "../effects/send";
+import { isWarming } from "../warm";
 
 //  Soft ground gives under a tire: the tire stands a little in it, and what
 //  it pushed out lies heaped along both its sides and before it.
@@ -95,6 +96,8 @@ export function makeFooting() {
             count++;
         },
         flush() {
+            //  Its shader is built on the loading screen, by a heap of no size.
+            if (isWarming() && count === 0) mesh.setMatrixAt(count++, matrix.makeScale(0, 0, 0));
             mesh.count = count;
             mesh.visible = count > 0;
             if (count) mesh.instanceMatrix.needsUpdate = soil.needsUpdate = true;

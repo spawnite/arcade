@@ -1,4 +1,4 @@
-import { makeStormMoment, readStorm } from "../storm/path";
+import { makeStormMoment, readStorm, type StormPlan } from "../storm/path";
 import { Crop, creekX, creekZ, makePlot, readPlot, readSquare, vergeEnd } from "./fields";
 import { measureRoad, readHeight, roadSpacing } from "./land";
 
@@ -294,18 +294,20 @@ export function visitProps(x: number, z: number, visit: (index: number) => void)
 
 const moment = makeStormMoment();
 
-/** The second of the round of `seed` each prop comes apart in, or
- *  Infinity. */
-export function readBreakTimes(seed: number, until: number): Float64Array {
+/** The second of the round each prop comes apart in, by the first storm that
+ *  reaches it, or Infinity. */
+export function readBreakTimes(plan: StormPlan, until: number): Float64Array {
     const times = new Float64Array(props.length).fill(Infinity);
-    for (let clock = 0; clock <= until; clock += 0.2) {
-        readStorm(seed, clock, moment);
-        visitProps(moment.x, moment.z, (index) => {
-            const prop = props[index];
-            if (!prop || times[index] !== Infinity) return;
-            const away = Math.hypot(prop.x - moment.x, prop.z - moment.z);
-            if (away < breakRadius[prop.kind]) times[index] = clock + prop.seed * 0.35;
-        });
-    }
+    for (let storm = 0; storm < plan.storms.length; storm++)
+        for (let clock = 0; clock <= until; clock += 0.2) {
+            readStorm(plan, storm, clock, moment);
+            if (!moment.isUp) continue;
+            visitProps(moment.x, moment.z, (index) => {
+                const prop = props[index];
+                if (!prop || (times[index] ?? 0) <= clock) return;
+                const away = Math.hypot(prop.x - moment.x, prop.z - moment.z);
+                if (away < breakRadius[prop.kind]) times[index] = Math.min(times[index] ?? Infinity, clock + prop.seed * 0.35);
+            });
+        }
     return times;
 }

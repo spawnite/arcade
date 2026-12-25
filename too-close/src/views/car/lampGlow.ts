@@ -1,7 +1,8 @@
 import { AdditiveBlending, Color, InstancedMesh, Matrix4, MeshBasicNodeMaterial, PlaneGeometry, Quaternion, Vector3 } from "three/webgpu";
-import { clamp, float, length, pow, uv } from "three/tsl";
+import { clamp, float, length, positionWorld, pow, uv } from "three/tsl";
 import { often } from "../effects/send";
 import { stormUniforms } from "../storm/atmosphere";
+import { readBefore } from "../storm/behind";
 import { sight } from "../sight";
 import { most } from "./carData";
 import { readLightPoint } from "./carShape";
@@ -11,7 +12,7 @@ import { readLightPoint } from "./carShape";
  *  trucks are solid all through; the panes of the others hold their own (carSkin.ts). */
 export function makeLampGlow() {
     const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending });
-    material.opacityNode = pow(clamp(float(1).sub(length((uv() as any).sub(0.5)).mul(2)), 0, 1), 2.4).mul(0.6) as any;
+    material.opacityNode = pow(clamp(float(1).sub(length((uv() as any).sub(0.5)).mul(2)), 0, 1), 2.4).mul(0.6).mul(readBefore(positionWorld)) as any;
     material.fog = false;
     const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, most);
     mesh.instanceMatrix.setUsage(often);

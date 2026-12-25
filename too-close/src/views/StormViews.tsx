@@ -1,6 +1,6 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useLoading, useSettings, useWorld } from "@spawnite/engine";
-import { useEffect, useMemo, useRef } from "react";
+import { useLoading, useSettings, useWorld, WarmCopies } from "@spawnite/engine";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     DirectionalLight,
     Group,
@@ -13,7 +13,13 @@ import {
 import { setAir } from "./air";
 import { stepChase } from "./camera/chase";
 import { listenToMouse } from "./camera/look";
+import { stepWatch } from "./camera/watch";
+import { stepFinish } from "./camera/finish";
+import { stepTopThree } from "./camera/topThree";
+import { winnerStage } from "./camera/winner";
 import { sight } from "./sight";
+import { afterShown } from "./load/shown";
+import { useWaitForSold, useWaitForTrucks } from "./load/matchTrucks";
 import { useWaitForStage } from "./load/waitForStage";
 import { stage } from "./stage";
 import { gouges } from "./effects/gouge";
@@ -28,19 +34,22 @@ import { makeWardrobe } from "./plainly";
 import { setMirror } from "./car/mirror";
 import { createLand } from "./land/landView";
 import { stepCarEffects } from "./effects/carEffects";
+import { stepTriumph } from "./effects/triumph";
 import { puffs, setPuffShare, sparks } from "./effects/particles";
 import { createDebris } from "./land/debris";
 import { createProps } from "./land/propsView";
 import { createClods } from "./land/dirt";
 import { createGrass } from "./land/grassView";
 import { paintScar } from "./land/scar";
-import { paintTracks } from "./land/tracks";
-import { stepRing } from "./storm/ring";
+import { paintTracks, setBareSheet } from "./land/tracks";
+import { createCow } from "./storm/cow";
+import { stepFire } from "./storm/fire";
+import { stepRings } from "./storm/ring";
 import { stepScan } from "./storm/scan";
 import "./devPilot";
 import { readIsDriving, shown, stepShown } from "./scene";
 import { atmosphere } from "./sky";
-import { arc, stepLightning } from "./storm/lightning";
+import { arc, stepDaylight, stepLightning } from "./storm/lightning";
 import { createChaseSound } from "./sound/chaseSound";
 import { fieldsReady } from "./land/fieldMap";
 import { leavesReady } from "./land/sprays";
@@ -48,29 +57,37 @@ import { noiseReady } from "./storm/noise";
 import { setStormDetail, stormUniforms } from "./storm/atmosphere";
 import { drawing } from "./level";
 import { useLevel } from "./useLevel";
+import { sunBox, sunWay } from "./sunBox";
 import { stepWarm } from "./warm";
+import { stepFlown } from "./storm/near";
+import { storms } from "./storm/storms";
 import { createStorm, setSoftness } from "./storm/stormView";
 import { stepFootTear } from "./effects/footTear";
+import { stepMeeting } from "./effects/meeting";
 
-function buildScene(isBare: boolean) {
+function buildScene(isBare: boolean, onLate: (copies: Group) => void) {
     const root = new Group();
     const land = createLand(isBare);
-    const cars = createCars(isBare);
+    const cars = createCars(isBare, (meshes) => {
+        wear(cars.object, isBare);
+        const copies = new Group();
+        for (const mesh of meshes) copies.add(Object.assign(mesh.clone(), { visible: true }));
+        onLate(copies);
+    });
     const grass = createGrass(isBare);
     const clods = isBare ? undefined : createClods();
     const debris = createDebris(isBare);
     const props = createProps(debris, isBare);
     const storm = createStorm(isBare);
+    const cow = createCow(isBare);
     const sun = new DirectionalLight("#ffcb90", 4.6);
     sun.castShadow = !isBare;
     sun.shadow.mapSize.set(2048, 2048);
     const { camera } = sun.shadow;
-    //  Metres from my car to which things throw a shadow.
-    const reach = forFilm(140, 62);
-    camera.left = camera.bottom = -reach;
-    camera.right = camera.top = reach;
+    camera.left = camera.bottom = -sunBox.wide;
+    camera.right = camera.top = sunBox.wide;
     camera.near = 1;
-    camera.far = 420;
+    camera.far = sunBox.far;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.05;
     //  A low sun's shadow has no hard rim.
@@ -79,10 +96,11 @@ function buildScene(isBare: boolean) {
     sun.target = new Object3D();
     const sky = new HemisphereLight("#8a9ed0", "#3b3836", 2.9);
     root.add(props.object, ...debris.objects, puffs.mesh, sparks.mesh);
-    stage.parts = { storm: [storm.object], land: [land.object], grass: grass.objects, props: [props.object], cars: [cars.object], bits: [...debris.objects, puffs.mesh, sparks.mesh, ...(clods ? [clods.object] : [])] };
+    stage.parts = { storm: [storm.object, cow.object], land: [land.object], grass: grass.objects, props: [props.object], cars: [cars.object], bits: [...debris.objects, puffs.mesh, sparks.mesh, ...(clods ? [clods.object] : [])] };
+    stage.setTracks = setBareSheet;
     if (import.meta.env?.DEV)
-        Object.assign(window, { costDev: { props: [props.object], debris: debris.objects, puffs: [puffs.mesh], sparks: [sparks.mesh], land: [land.object], grass: grass.objects, clods: clods ? [clods.object] : [], cars: [cars.object], storm: [storm.object], sun, skips: { sky: false } } });
-    root.add(land.object, ...grass.objects, ...(clods ? [clods.object] : []), cars.object, storm.object, sun, sun.target, sky, arc);
+        Object.assign(window, { costDev: { props: [props.object], debris: debris.objects, puffs: [puffs.mesh], sparks: [sparks.mesh], land: [land.object], grass: grass.objects, clods: clods ? [clods.object] : [], cars: [cars.object], storm: [storm.object], cow: [cow.object], sun, skips: { sky: false } } });
+    root.add(land.object, ...grass.objects, ...(clods ? [clods.object] : []), cars.object, storm.object, cow.object, sun, sun.target, sky, arc);
     //  A few things are one for every level, and stand in the scene that shows.
     const homes = [puffs.mesh, sparks.mesh, arc, skids, soil, gouges, grains.mesh].map((one) => [one, one.parent] as const);
     const wear = makeWardrobe([sun, sky, arc]);
@@ -92,7 +110,7 @@ function buildScene(isBare: boolean) {
     };
     //  A car's materials are made once its file is in.
     void carsReady.then(() => wear(cars.object, isBare));
-    return { enter, debris, sky, root, land, grass, clods, props, cars, storm, sun };
+    return { enter, debris, sky, root, land, grass, clods, props, cars, storm, cow, sun };
 }
 
 /** Everything the page draws of the chase, stepped once a frame in one
@@ -105,13 +123,21 @@ export function StormViews() {
     const { isBare } = drawn;
     //  Each kind of scene is kept once it was made, so going back to a level shows at once.
     const kept = useMemo(() => new Map<boolean, ReturnType<typeof buildScene>>(), []);
+    //  Copies of each sold truck that came while the page played: they make its shaders off the picture.
+    const [late, setLate] = useState<readonly Group[]>([]);
     const scene = useMemo(() => {
-        const made = kept.get(isBare) ?? buildScene(isBare);
+        const made = kept.get(isBare) ?? buildScene(isBare, (copies) => setLate((some) => [...some, copies]));
         kept.set(isBare, made);
         made.enter();
         return made;
     }, [kept, isBare]);
     useWaitForStage(() => ({ land: Promise.allSettled([leavesReady, noiseReady, fieldsReady]), trucks: carsReady }));
+    useWaitForTrucks();
+    const isPlaying = useLoading((loading) => loading.ready);
+    const [hasPlayed, setPlayed] = useState(false);
+    if (isPlaying && !hasPlayed) setPlayed(true);
+    //  One that comes once the page plays holds nothing: its driver is seen in the free truck until it is whole.
+    useWaitForSold(() => !hasPlayed && scene.cars.isFetching());
     useEffect(() => {
         setStormDetail(drawn.storm);
         drawing.isBare = drawn.isBare;
@@ -132,6 +158,36 @@ export function StormViews() {
         //  Three makes the map again at its new size.
         shadow.map?.setSize(drawn.sunMap, drawn.sunMap);
     }, [drawn, scene]);
+    //  What draws a second storm is built once the page plays and one may come, which the lobby settles, beside its
+    //  pictures: a load waits for none of it, and a round with one storm is drawn as ever. Until it is built a second
+    //  storm is not drawn.
+    const [mayCome, setMayCome] = useState(storms.mayCome);
+    const [veils, setVeils] = useState<Group>();
+    useEffect(() => {
+        storms.areReady = storms.hasFailed = false;
+        setVeils(undefined);
+        if (!hasPlayed || !mayCome) return;
+        let isWanted = true;
+        const callOff = afterShown(1, () => {
+            const copy = new Group();
+            for (const one of scene.storm.readVeils()) copy.add(one.clone());
+            for (const one of copy.children) one.visible = true;
+            setVeils(copy);
+            atmosphere.buildMany(gl as unknown as WebGPURenderer).then(
+                () => {
+                    storms.areReady = isWanted;
+                },
+                (error: unknown) => {
+                    storms.hasFailed = true;
+                    console.error("The drawing of more than one storm was not built.", error);
+                },
+            );
+        });
+        return () => {
+            isWanted = false;
+            callOff();
+        };
+    }, [scene, hasPlayed, mayCome, gl]);
     const soundRef = useRef<ReturnType<typeof createChaseSound>>(undefined);
     useEffect(() => {
         void PCFSoftShadowMap;
@@ -147,32 +203,71 @@ export function StormViews() {
     useFrame((_, delta) => {
         const view = camera as PerspectiveCamera;
         sight.camera = view;
+        //  In development, a second held still, for two pictures of it (tools/lookpair.mjs).
+        if (import.meta.env?.DEV) (window as unknown as { eyeDev: unknown }).eyeDev = view.position;
+        if (import.meta.env?.DEV && (window as unknown as { heldDev?: boolean }).heldDev) {
+            stormUniforms.moved.value.set(0, 0);
+            stormUniforms.turned.value = 0;
+            atmosphere.draw(gl as unknown as WebGPURenderer, view);
+            return;
+        }
+        //  Until the dust is closed the picture stays the lobby's, where the trucks stood.
+        if (stepWatch(world, Math.min(delta, 0.1)) && shown.frame > 0) {
+            stormUniforms.moved.value.set(0, 0);
+            stormUniforms.turned.value = 0;
+            atmosphere.draw(gl as unknown as WebGPURenderer, view);
+            return;
+        }
+        stepTopThree(world, Math.min(delta, 0.1));
+        stepFinish(world, Math.min(delta, 0.1));
         stepShown(world, delta);
+        if (storms.mayCome && !mayCome) setMayCome(true);
         stage.place?.(world, gl);
         stepWarm(useLoading.getState().shadersCompiled);
         stepChase(view, shown.delta);
-        paintScar(shown.seed, Math.max(0, shown.stormClock));
+        paintScar(shown.plan, Math.max(0, shown.stormClock));
         scene.cars.update();
         scene.props.update();
+        stepMeeting(scene.debris);
         stepFootTear(scene.debris);
+        stepTriumph();
         stepCarEffects();
         soundRef.current?.step();
+        stepFire();
         scene.storm.update(view);
+        scene.cow.update(view.position);
         scene.land.update(view);
+        //  Before the plants, which draw the tracks: a phone's sheet is moved to its lens first.
+        paintTracks();
         scene.grass.update(view);
         scene.clods?.update(view);
-        paintTracks();
-        stepRing();
+        stepRings(view.position);
+        stepFlown(view.position);
         stepScan();
-        stepLightning(scene.sky, 3.5);
         const { sun } = scene;
-        const middle = shown.mine?.position ?? view.position;
+        //  The light falls where the picture is: at my truck, or at the winner's.
+        const middle = (winnerStage.isUp ? undefined : shown.mine?.position) ?? view.position;
+        stepLightning(scene.sky, 3.5 * stepDaylight(sun, scene.sky, middle));
         sun.target.position.copy(middle);
-        sun.position.copy(middle).addScaledVector(stormUniforms.sun.value, 200);
+        sun.position.copy(middle).addScaledVector(sunWay, sunBox.from);
         const ratio = Math.min(gl.getPixelRatio(), drawn.skyRatio);
         atmosphere.setSize(size.width * ratio * drawn.sky, size.height * ratio * drawn.sky);
         setSoftness((ratio / gl.getPixelRatio()) * drawn.sky, drawn.isCoarse);
         if (!(window as unknown as { costDev?: { skips: { sky: boolean } } }).costDev?.skips.sky && !stage.isSkyOff) atmosphere.draw(gl as unknown as WebGPURenderer, view);
     });
-    return <primitive object={scene.root} />;
+    return (
+        <>
+            <primitive object={scene.root} />
+            {late.map((copies) => (
+                <WarmCopies key={copies.uuid} characterFade={false}>
+                    <primitive object={copies} />
+                </WarmCopies>
+            ))}
+            {veils && (
+                <WarmCopies characterFade={false}>
+                    <primitive object={veils} />
+                </WarmCopies>
+            )}
+        </>
+    );
 }

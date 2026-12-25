@@ -1,0 +1,504 @@
+/* The dust over a cut. */
+.moment-dust {
+    position: fixed;
+    left: -100vw;
+    top: -4vh;
+    width: 300vw;
+    height: 108vh;
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform;
+}
+/* Between two trucks one watches: over the field, under the clock, the board and the card. */
+.moment-dust.is-under {
+    z-index: -1;
+}
+/* Who is out, and who won: the same letters as the board, on the picture itself. */
+.moment {
+    --unit: min(1vw, 1.78vh);
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    font-family: "Archivo", "Arial Narrow", sans-serif;
+    font-stretch: 74%;
+    font-weight: 800;
+    line-height: 1;
+    color: #f3ead9;
+    text-shadow: 0 1px 8px rgb(8 10 10 / 75%);
+}
+.moment h2,
+.moment p {
+    margin: 0;
+}
+.moment h2 {
+    font: inherit;
+    font-stretch: 62%;
+    font-weight: 900;
+    font-size: calc(var(--unit) * 8.6);
+    line-height: 0.85;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+}
+.moment-out {
+    position: absolute;
+    isolation: isolate;
+    left: 0;
+    bottom: 0;
+    padding: calc(var(--unit) * 14) calc(var(--unit) * 16) calc(var(--unit) * 13.4 + var(--under, 0px)) calc(var(--unit) * 5 + var(--left, 0px));
+    transition:
+        opacity 0.25s,
+        translate 0.35s cubic-bezier(0.6, 0, 0.9, 0.4);
+}
+/* The dark behind it has no edge on any side. */
+.moment-out::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(80deg, rgb(12 15 17 / 78%), rgb(12 15 17 / 45%) 45%, transparent 76%);
+    mask-image: linear-gradient(transparent, #000 45%);
+}
+.moment.is-small .moment-out {
+    opacity: 0;
+    translate: 0 calc(var(--unit) * -3);
+}
+.moment-out p {
+    margin-top: calc(var(--unit) * 1.5);
+    font-size: calc(var(--unit) * 2.4);
+    text-wrap: balance;
+}
+/* Then it stands under the clock. */
+.moment-head {
+    position: absolute;
+    left: 50%;
+    top: calc(var(--unit) * 6.1);
+    transform: translateX(-50%);
+    font-size: calc(var(--unit) * 2.6);
+    white-space: nowrap;
+    animation: moment-in 0.25s;
+}
+@keyframes moment-in {
+    from {
+        opacity: 0;
+    }
+}
+/* In the corner across from the two ways on, so a thumb has each. */
+.moment-who {
+    position: absolute;
+    right: calc(var(--unit) * 5 + var(--right, 0px));
+    bottom: calc(var(--unit) * 3.4 + var(--under, 0px));
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--unit) * 0.4);
+    height: calc(var(--unit) * 7);
+}
+.moment-name {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-content: center;
+    justify-content: space-between;
+    gap: calc(var(--unit) * 0.6) calc(var(--unit) * 1);
+    width: calc(var(--unit) * 24);
+    padding: 0 calc(var(--unit) * 1.4);
+    background: rgb(12 15 17 / 74%);
+    border-bottom: calc(var(--unit) * 0.6) solid var(--paint);
+}
+.moment-name span {
+    font-size: calc(var(--unit) * 1.6);
+    font-weight: 700;
+}
+.moment-name span:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+.moment-name b {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow: hidden;
+    font-size: calc(var(--unit) * 3.2);
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.moment .moment-turn {
+    pointer-events: auto;
+    width: calc(var(--unit) * 5);
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: #f3ead9;
+    background: rgb(12 15 17 / 74%);
+    box-shadow: none;
+    cursor: pointer;
+}
+/* The arrow, and small under it the key that does the same. */
+.moment-turn-face {
+    display: grid;
+    justify-items: center;
+    gap: calc(var(--unit) * 0.75);
+}
+.moment-turn i {
+    display: block;
+    width: calc(var(--unit) * 1.4);
+    height: calc(var(--unit) * 2.4);
+    background: currentcolor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.moment-turn kbd {
+    display: block;
+    font: inherit;
+    font-size: calc(var(--unit) * 1.25);
+    font-weight: 700;
+    line-height: 1;
+}
+.moment-turn.is-before i {
+    transform: scaleX(-1);
+}
+@media (hover: hover) {
+    .moment .moment-turn:hover {
+        color: #14110c;
+        background: #f3ead9;
+    }
+}
+.moment .moment-turn:focus-visible {
+    outline: calc(var(--unit) * 0.3) solid #f3ead9;
+    outline-offset: calc(var(--unit) * 0.2);
+}
+.moment-won {
+    position: absolute;
+    left: calc(var(--unit) * 5 + var(--left, 0px));
+    bottom: calc(var(--unit) * 13 + var(--under, 0px));
+    padding-left: calc(var(--unit) * 1.8);
+    border-left: calc(var(--unit) * 1) solid var(--paint);
+}
+.moment-out .moment-of {
+    font-size: calc(var(--unit) * 3.4);
+}
+/* The last picture: the final's list, with my place over it (finish.css), and over each of the first three trucks its place and its name. */
+.moment-end {
+    position: absolute;
+    left: calc(var(--unit) * 5 + var(--left, 0px));
+    bottom: calc(var(--unit) * 12.4 + var(--under, 0px));
+}
+/* The final's list, small, right over the two ways on, once the three have been told. */
+.moment-end > * {
+    animation: moment-rows 0.4s 2s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+.moment-rows {
+    display: grid;
+    /* A long name gives way, and the list keeps its width. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--unit) * 0.25);
+    width: calc(var(--unit) * 28);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: calc(var(--unit) * 1.9);
+}
+.moment-rows li {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.8);
+    height: calc(var(--unit) * 3);
+    padding-right: calc(var(--unit) * 0.9);
+    color: #f3ead9;
+    background: rgb(12 15 17 / 66%);
+    border-left: calc(var(--unit) * 0.6) solid var(--paint);
+}
+.moment-rows span {
+    font-variant-numeric: tabular-nums;
+}
+.moment-rows span:first-child {
+    flex: none;
+    width: 1.5em;
+    text-align: right;
+}
+.moment-rows b {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.moment-rows .is-mine {
+    color: #12171a;
+    background: var(--paint);
+    text-shadow: none;
+}
+.moment-rows .is-mine.is-dark {
+    color: #f3ead9;
+}
+.moment-rows .is-apart {
+    margin-top: calc(var(--unit) * 0.8);
+}
+@keyframes moment-rows {
+    from {
+        opacity: 0;
+        translate: calc(var(--unit) * -6);
+    }
+}
+.moment :is([data-metal="gold"]) {
+    color: #ffc46b;
+}
+.moment :is([data-metal="silver"]) {
+    color: #cfd8de;
+}
+.moment :is([data-metal="bronze"]) {
+    color: #f8bf95;
+}
+.moment-first {
+    position: absolute;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: calc(var(--unit) * 0.4);
+    translate: -50% -100%;
+    font-size: calc(var(--unit) * 3);
+    text-align: center;
+    visibility: hidden;
+}
+.moment-first.is-in {
+    visibility: visible;
+}
+/* The third is told first and the winner last. */
+.moment-first > * {
+    animation: moment-told 0.3s var(--told) cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+.moment-first.is-winner {
+    font-size: calc(var(--unit) * 6);
+}
+@keyframes moment-told {
+    from {
+        opacity: 0;
+        scale: 1.7;
+    }
+}
+.moment-first span {
+    font-size: 0.62em;
+}
+/* A long name gives way at its end, as in the lobby. */
+.moment-first b {
+    max-width: 100%;
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-stretch: 62%;
+    font-weight: 900;
+}
+/* My own has my color under it, as over my truck in the lobby. */
+.moment-first.is-mine b {
+    padding-bottom: 0.1em;
+    border-bottom: 0.12em solid var(--paint);
+}
+/* The two ways on keep their places, whatever the first one says. */
+.after.moment-ways {
+    bottom: calc(var(--unit) * 3.4 + var(--under, 0px));
+    gap: calc(var(--unit) * 1);
+}
+.after.moment-ways .line-button {
+    height: calc(var(--unit) * 7);
+}
+.after.moment-ways .line-button.is-start {
+    height: calc(var(--unit) * 7);
+    width: calc(var(--unit) * 28);
+    padding: 0 calc(var(--unit) * 1);
+    font-size: calc(var(--unit) * 3);
+}
+.after.moment-ways .line-button.is-start.is-on {
+    background: #ffc46b;
+}
+.after.moment-ways .is-still {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    color: #f3ead9;
+    background: rgb(12 15 17 / 74%);
+    box-shadow: none;
+}
+.moment-again {
+    display: grid;
+    grid-template-columns: minmax(0, auto);
+    max-width: 100%;
+    gap: 0.28em;
+    justify-items: center;
+    line-height: 1;
+}
+.moment-again small {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(var(--unit) * 1.5);
+    font-weight: 700;
+}
+/* What is for a driver goes while one watches, and everything while the winner is shown. */
+:root:is([data-moment="watching"], [data-moment="out"]) .chase :is(.chase-foot, .chase-plate, .chase-run, .chase-way, .chase-find, .chase-moment, .chase-call),
+:root:is([data-moment="winner"], [data-moment="board"]) .chase > * {
+    visibility: hidden;
+}
+/* By finger. */
+.moment.is-touch {
+    --unit: max(7.3px, min(1vw, 1.78vh));
+    --left: var(--game-inset-left, env(safe-area-inset-left, 0px));
+    --right: var(--game-inset-right, env(safe-area-inset-right, 0px));
+    --under: var(--game-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+.moment.is-touch .moment-name span,
+.after.moment-ways.is-touch small {
+    font-size: max(0.75rem, calc(var(--unit) * 1.5));
+}
+.moment.is-touch .moment-turn {
+    min-width: 3rem;
+}
+@media (max-aspect-ratio: 1/1) {
+    .moment,
+    .moment.is-touch {
+        --unit: 1.9vw;
+    }
+    /* The app's buttons stand in the corner before the clock, which has its line here, and where I ended the one under it. */
+    :root[data-moment="watching"] .chase .chase-clock,
+    .moment-head {
+        left: calc((100% + var(--game-inset-top-left-width, 0px)) / 2);
+    }
+    .moment-head {
+        top: calc(var(--unit) * 6.1 + var(--game-inset-top, env(safe-area-inset-top, 0px)));
+    }
+    .moment h2 {
+        font-size: calc(var(--unit) * 6);
+    }
+    /* Under the app's buttons and my place, over the storm. */
+    .moment-end,
+    .moment.is-touch .moment-end {
+        --unit: min(1.9vw, 0.95vh);
+        left: 0;
+        right: 0;
+        bottom: auto;
+        top: calc(max(4.5rem, var(--game-inset-top-left-height, 0px)) + 0.5rem + var(--unit) * 10.6);
+        text-align: center;
+    }
+    .moment-rows li {
+        height: calc(var(--unit) * 2.8);
+    }
+    .moment-rows {
+        width: 34ch;
+        max-width: 80vw;
+        margin-inline: auto;
+        font-size: max(0.75rem, calc(var(--unit) * 1.7));
+        text-align: left;
+    }
+    .moment-first {
+        font-size: max(0.95rem, calc(var(--unit) * 2.3));
+    }
+    .moment-first.is-winner {
+        font-size: max(1.5rem, calc(var(--unit) * 3.7));
+    }
+    .after.moment-ways.is-touch {
+        left: 0;
+        right: 0;
+        justify-content: center;
+    }
+    .moment-who {
+        right: 50%;
+        bottom: calc(var(--unit) * 12.4 + var(--under, 0px));
+        translate: 50%;
+    }
+    .moment-out {
+        padding-bottom: calc(var(--unit) * 22.4 + var(--under, 0px));
+    }
+}
+/* On its side the final board has the whole height, so there the two ways stand under the right thumb, one over the
+   other, and from the first moment on: whom I watch goes to the left. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+    .after.moment-ways.is-touch {
+        gap: 0.6rem;
+    }
+    .moment.is-touch .moment-who {
+        right: auto;
+        left: calc(1.25rem + var(--left));
+    }
+    .moment.is-touch .moment-out {
+        padding-left: calc(1.25rem + var(--left));
+    }
+    /* On the last picture they stand under its list, as on a computer: the first three have the right. The list keeps its
+       top under the app's buttons and my place, with a row more for who was out before the final. */
+    :root:is([data-moment="winner"], [data-moment="board"]) .after.moment-ways.is-touch {
+        right: auto;
+        left: calc(var(--unit) * 5 + var(--left));
+        bottom: calc(var(--unit) * 1.2 + var(--under));
+        flex-direction: row;
+        align-items: center;
+    }
+    .moment.is-touch .moment-end {
+        bottom: calc(var(--unit) * 9 + var(--under));
+    }
+    .moment.is-touch .moment-rows li {
+        height: calc(var(--unit) * 2.4);
+    }
+    /* Under the clock, which stands between the board and the map there (matchPhone.css). */
+    .moment.is-touch .moment-head {
+        left: calc((100% + max(4.5rem + var(--left), var(--game-inset-top-left-width, 0px) + 0.75rem) + var(--unit) - var(--right)) / 2);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .moment-out {
+        transition: none;
+    }
+    .moment-end > *,
+    .moment-first > * {
+        animation: none;
+    }
+}
+/* Out is said alone, for as long as the large card stands. The clock, the board, the map, the names and the way to a storm come back as it shrinks. */
+.chase.is-royale :is(.chase-clock, .chase-board, .chase-map, .chase-tags) {
+    transition: opacity 0.35s ease-out;
+}
+:root[data-card="large"] .chase.is-royale :is(.chase-clock, .chase-board, .chase-map, .chase-flag, .chase-way, .chase-find, .chase-tags) {
+    opacity: 0;
+    transition-duration: 0.12s;
+}
+/* The middle has one message at a time. */
+.chase.is-royale.is-calling .chase-moment {
+    visibility: hidden;
+}
+/* I go on: said once, large, and gone. The way into the final is a plate of its own. */
+.chase.is-royale .chase-moment:is([data-tone="through"], [data-tone="final"]) .chase-big {
+    font-size: calc(var(--unit) * 6);
+    font-weight: 900;
+    line-height: 1;
+}
+.chase.is-royale .chase-moment[data-tone="final"] .chase-big {
+    width: fit-content;
+    margin-inline: auto;
+    padding: calc(var(--unit) * 1) calc(var(--unit) * 2);
+    color: #14110c;
+    background: #ffc46b;
+    text-shadow: none;
+}
+.chase-moment.is-in:is([data-tone="through"], [data-tone="final"]) .chase-big {
+    animation: chase-hit 0.32s cubic-bezier(0.1, 0.9, 0.2, 1);
+}
+/* Between a phone's board and map there is less room. */
+@media (min-aspect-ratio: 1/1) {
+    .chase.is-royale.is-touch .chase-moment:is([data-tone="through"], [data-tone="final"]) .chase-big {
+        font-size: calc(var(--unit) * 3.9);
+    }
+}
+@media (max-aspect-ratio: 1/1) {
+    .chase.is-royale .chase-moment:is([data-tone="through"], [data-tone="final"]) .chase-big {
+        font-size: calc(var(--unit) * 5);
+    }
+    .chase.is-royale .chase-call[data-tone="left"] {
+        font-size: calc(var(--unit) * 3.2);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .chase-moment.is-in:is([data-tone="through"], [data-tone="final"]) .chase-big {
+        animation: none;
+    }
+}

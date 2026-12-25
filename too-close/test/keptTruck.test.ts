@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { bodyItems, paintItems } from "../src/car/items";
+import { bodyItems, findNearPaint, paintItems } from "../src/car/items";
 
 const open = async () => {
     vi.resetModules();
@@ -44,4 +44,26 @@ it("trusts what was just chosen where the browser reads its store and does not w
     const page = await open();
     page.keepItem(paintItems[8]!);
     expect(page.readKeptTruck()).toEqual({ body: 2, paint: 8 });
+});
+
+it("asks a match for the truck the lobby showed, and a lobby for the one chosen last", async () => {
+    const page = await open();
+    expect(page.readWantedTruck(false)).toEqual({ body: -1, paint: -1 });
+    //  Given by the lobby's room, never chosen.
+    page.keepSeen(1, 1);
+    expect((await open()).readWantedTruck(false)).toEqual({ body: 1, paint: 1 });
+    //  Chosen, and then worn by a friend in the next lobby.
+    const next = await open();
+    next.keepItem(paintItems[8]!);
+    expect(next.readWantedTruck(false)).toEqual({ body: 1, paint: 8 });
+    next.keepSeen(1, 3);
+    expect(next.readWantedTruck(false)).toEqual({ body: 1, paint: 3 });
+    expect(next.readWantedTruck(true)).toEqual({ body: 1, paint: 8 });
+    expect(next.readKeptTruck()).toEqual({ body: -1, paint: 8 });
+});
+
+it("finds the paint nearest to one that is worn", () => {
+    expect(findNearPaint(1, [])).toBe(1);
+    expect(paintItems[findNearPaint(1, [1])]!.name).toBe("Yellow");
+    expect(findNearPaint(1, [...paintItems.keys()])).toBe(-1);
 });

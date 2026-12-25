@@ -1,7 +1,8 @@
 """The storm instrument on every rack: a hard case whose lids fall open, a
 mast that climbs out of it, a head that watches the funnel, wind cups on top.
 Built folded, about its own foot. The shader opens it (carData.ts):
-rig 4 and 5 the mast's two tubes, 6 the cups, 7 the head, 8 the lids."""
+rig 4 and 5 the mast's two tubes, 6 the cups, 7 the head, 8 the lids, 16 what stays:
+the tray and the mast's foot, folded away with the rest where the instrument is hidden."""
 from parts import *
 
 half, floor, top = .225, .10, .345           # the case
@@ -9,7 +10,7 @@ pivot, hub_y = .13, .27                      # the head's pivot and the cups' hu
 shell = Look((.17, .165, .15), .55, .6, 1); pale = Look((.42, .4, .34), .6, .5); burn = Look((1, 1, 1), .3, 0, 11); eye = Look((1, 1, 1), .1, 0, 12); tint = jacket
 
 def instrument(b, glass, foot):
-    made = Bag(); box = lambda size, at, look, r=.01, t=None, rig=0: rbox(made, size, at, look.but(rig=rig), r, t)
+    made = Bag(); box = lambda size, at, look, r=.01, t=None, rig=16: rbox(made, size, at, look.but(rig=rig), r, t)
     # the tray, its corners, latches and feet
     box((half * 2, floor, .42), (0, floor / 2, 0), shell, .012)
     for x in (-1, 1):
@@ -25,7 +26,7 @@ def instrument(b, glass, foot):
         for z in (-.12, .12): box((.03, .03, .012), (s * .02, mid + .05, .212 * (1 if z > 0 else -1)), steel, .004, rig=8)
         box((wide - .03, .01, .37), (s * (.012 + wide / 2), top - .018, 0), black, .003, rig=8)
     # the mast: a foot that stays, two tubes that slide
-    tube(made, [(0, .02, 0), (0, .2, 0)], .034, dull, 14); lathe(made, [(.17, .034), (.17, .044), (.2, .044), (.2, .034)], black, 14, "y")
+    tube(made, [(0, .02, 0), (0, .2, 0)], .034, dull.but(rig=16), 14); lathe(made, [(.17, .034), (.17, .044), (.2, .044), (.2, .034)], black.but(rig=16), 14, "y")
     tube(made, [(0, .01, 0), (0, .2, 0)], .026, steel.but(rig=4), 12); lathe(made, [(.17, .026), (.17, .037), (.2, .037), (.2, .026)], black.but(rig=4), 12, "y")
     tube(made, [(0, .01, 0), (0, .2, 0)], .019, steel.but(rig=5), 10)
     # the head: a shallow dish on a yoke, its lens out front, its box behind

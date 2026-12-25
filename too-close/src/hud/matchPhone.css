@@ -1,0 +1,139 @@
+/* A match on a phone. Nothing that is read is under 12 pixels there either. */
+.chase.is-touch.is-royale .chase-head-round {
+    font-size: max(0.75rem, calc(var(--unit) * 1.6));
+}
+.chase.is-royale.is-touch .chase-flag:not(.is-mine, .is-at) .chase-flag-name {
+    font-size: max(0.75rem, calc(var(--unit) * 1.5));
+}
+/* How far in the controls of the corner reach. Outside the app nobody tells it, and there they are the engine's own, with words beside the voice. */
+.chase.is-royale {
+    --corner-wide: var(--game-inset-top-left-width, 0px);
+}
+.chase.is-royale.is-touch {
+    --corner-wide: var(--game-inset-top-left-width, 13.5rem);
+}
+@media (max-aspect-ratio: 1/1) {
+    .chase.is-royale.is-touch {
+        --corner-wide: var(--game-inset-top-left-width, 12.25rem);
+    }
+}
+/* On its side: the board beside the app's controls and over the stick, and by the map only what decides. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+    .chase.is-royale.is-touch .chase-board {
+        left: max(calc(4.5rem + var(--left)), calc(var(--corner-wide) + 0.75rem));
+        top: calc(0.5rem + var(--top));
+    }
+    .chase.is-royale.is-touch .chase-state-name {
+        font-size: calc(var(--unit) * 2.2);
+    }
+    /* What is told stands in the middle between the board and the map. */
+    .chase.is-royale.is-touch {
+        --beside: calc(max(calc(4.5rem + var(--left)), calc(var(--corner-wide) + 0.75rem)) + var(--unit) * 20);
+        --edge: calc(var(--unit) * 17 + var(--right));
+        --middle: calc((100% + var(--beside) - var(--edge)) / 2);
+    }
+    .chase.is-royale.is-touch :is(.chase-call:is([data-tone="count"], [data-tone="go"]), .chase-moment) {
+        left: var(--beside);
+        right: var(--edge);
+    }
+    .chase.is-royale.is-touch .chase-moment {
+        --beside: inherit;
+        --edge: inherit;
+        display: block;
+        top: calc(var(--unit) * 13 + var(--top));
+    }
+    .chase.is-royale.is-touch .chase-moment[data-tone="start"] .chase-big {
+        font-size: calc(var(--unit) * 3.3);
+    }
+    /* Under the words and my flag, on my own truck, which stands still until then. */
+    .chase.is-royale.is-touch .chase-call[data-tone="count"] {
+        top: 64%;
+        font-size: calc(var(--unit) * 11);
+    }
+    .chase.is-royale.is-touch .chase-call[data-tone="go"] {
+        top: calc(var(--unit) * 10 + var(--top));
+        font-size: calc(var(--unit) * 8.5);
+    }
+    .chase.is-royale.is-touch .chase-call:is([data-tone="left"], [data-tone="joined"], [data-tone="another"]) {
+        top: 36%;
+        font-size: calc(var(--unit) * 4);
+    }
+    .chase.is-royale.is-touch .chase-call:is([data-tone="left"], [data-tone="joined"]) {
+        left: var(--beside);
+        right: var(--edge);
+        top: 33%;
+        font-size: calc(var(--unit) * 3.1);
+    }
+    .chase.is-royale.is-touch {
+        --map-top: calc(0.5rem + var(--top));
+        --map-right: calc(var(--unit) * 2 + var(--right));
+    }
+}
+/* A small one leaves no room between the thumbs for more than the way and the metres. */
+@media (min-aspect-ratio: 1/1) and (max-width: 740px) {
+    .chase.is-royale.is-touch .chase-plate {
+        font-size: max(0.75rem, calc(var(--unit) * 1.7));
+    }
+    .chase.is-royale.is-touch .chase-state-name {
+        font-size: max(0.75rem, calc(var(--unit) * 1.75));
+    }
+    .chase.is-royale.is-touch .chase-call:is([data-tone="left"], [data-tone="joined"]) {
+        font-size: calc(var(--unit) * 2.4);
+    }
+    .chase.is-royale.is-touch .chase-state[data-rank="0"] .chase-state-name:not(:empty) {
+        font-size: max(0.75rem, calc(var(--unit) * 1.9));
+    }
+    /* Between my truck and the buttons. */
+    .chase.is-royale.is-touch .chase-call[data-tone="count"] {
+        right: calc(var(--edge) + var(--unit) * 10);
+        font-size: calc(var(--unit) * 8.5);
+    }
+}
+/* Upright: the clock and my place in one band beside the app's controls, the board and the map under it, then the words. */
+@media (max-aspect-ratio: 1/1) {
+    .chase.is-royale {
+        --map-top: var(--band);
+        --band: max(calc(var(--unit) * 13.2 + var(--top, 0px) + var(--down)), calc(var(--game-inset-top-left-height, 0px) + var(--unit)), calc(4.25rem + var(--top, 0px)));
+        --middle: max(calc(50% + var(--unit) * 1.5), calc((100% + var(--corner-wide)) / 2 - var(--down) * 99));
+        /* With a friend along the voice's button is so wide that no 8.5rem are left beside it: then the clock and my place stand under it, in the middle. */
+        --down: clamp(0px, calc((var(--corner-wide) + 8.5rem - 100vw) * 99), calc(var(--game-inset-top-left-height, 0px) - var(--unit) - var(--top, 0px)));
+        --row: calc(var(--unit) * 1.5 + var(--top, 0px) + var(--down));
+    }
+    .chase.is-royale .chase-plate {
+        top: calc(var(--unit) * 6.3 + var(--top, 0px) + var(--down));
+    }
+    .chase.is-royale .chase-call[data-tone="last"] {
+        top: calc(var(--unit) * 0.5 + var(--top, 0px) + var(--down));
+    }
+    .chase.is-royale .chase-plate-chip {
+        padding: calc(var(--unit) * 0.42) calc(var(--unit) * 0.6);
+        font-size: calc(var(--unit) * 2.8);
+    }
+    .chase.is-royale .chase-board,
+    .chase.is-royale.is-touch .chase-board {
+        top: var(--band);
+    }
+    .chase.is-royale .chase-call[data-tone="count"] {
+        top: 49%;
+    }
+    .chase.is-royale .chase-call[data-tone="go"] {
+        top: calc(var(--band) + var(--unit) * 21.5);
+        font-size: calc(var(--unit) * 9);
+    }
+    .chase.is-royale .chase-moment,
+    .chase.is-royale.is-ending .chase-moment,
+    .chase.is-royale .chase-moment[data-tone="start"] {
+        left: calc(var(--unit) * 1.5);
+        right: calc(var(--unit) * 1.5);
+        top: calc(var(--band) + var(--unit) * 23);
+    }
+    .chase.is-royale .chase-moment[data-tone="start"] .chase-big {
+        font-size: calc(var(--unit) * 3.9);
+    }
+    .chase.is-royale .chase-call:is([data-tone="left"], [data-tone="joined"], [data-tone="another"]) {
+        top: calc(var(--band) + var(--unit) * 30);
+    }
+    .chase.is-royale .chase-call[data-tone="left"] {
+        font-size: calc(var(--unit) * 3.4);
+    }
+}

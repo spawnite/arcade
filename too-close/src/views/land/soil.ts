@@ -1,6 +1,6 @@
 import { cos, float, Fn, If, length, max, min, mix, sin, smoothstep, texture3D, vec2, vec3, vec4 } from "three/tsl";
 import { roadHalf } from "../../world/land";
-import { stormUniforms } from "../storm/atmosphere";
+import { readFootAway } from "../storm/near";
 import { readStormNoise } from "../storm/noise";
 import { readRoadOff } from "./heightNodes";
 import { readScar } from "./scar";
@@ -41,7 +41,7 @@ export const readFurrowWhere = /*@__PURE__*/ Fn(([p, torn]: [any, any]) => {
 /** How far the turned earth lifts the land at p, in metres: for corners only. */
 export const readHeave = /*@__PURE__*/ Fn(([p]: [any]) => {
     const off = readRoadOff(p) as any;
-    const fromFoot = length(p.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y)));
+    const fromFoot = readFootAway(p);
     const torn = max(smoothstep(0.2, 0.7, readScar(p)), smoothstep(34, 22, fromFoot).mul(0.8)) as any;
     return (readFurrow(p) as any).x.sub(0.45).mul(0.3).mul(torn).mul(smoothstep(roadHalf + 0.3, roadHalf + 1.8, min(off.x, off.y)));
 });

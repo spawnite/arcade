@@ -22,6 +22,8 @@ import {
 } from "three/tsl";
 import type { NodeMaterial } from "three/webgpu";
 import { skyBehind, stormUniforms } from "./storm/atmosphere";
+import { fire } from "./storm/fire";
+import { readFootAway } from "./storm/near";
 
 //  The air between the eye and the land: every surface fades toward the sky
 //  behind it, warm where the low sun stands and cold away from it, and
@@ -29,15 +31,13 @@ import { skyBehind, stormUniforms } from "./storm/atmosphere";
 
 /** Dust hangs round the foot. */
 const readDust = (place: any, distance: any): any => {
-    const off = length(
-        vec2(place.x, place.z).sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y)),
-    );
+    const off = readFootAway(vec2(place.x, place.z));
     return smoothstep(58, 18, off)
         .mul(clamp(float(1).sub(place.y.div(26)), 0, 1))
         .mul(0.32)
         .mul(smoothstep(8, 70, distance));
 };
-const dustTint = vec3(0.16, 0.105, 0.058);
+const dustTint = vec3(0.16, 0.105, 0.058).mul(stormUniforms.dusk);
 
 /** Metres at which it has taken two thirds of a thing, and how sharply it closes in. */
 const thick = uniform(1080).setGroup(renderGroup);
@@ -61,12 +61,15 @@ export const readAir = /*@__PURE__*/ Fn(([color, place]: [any, any]) => {
     return mix(hazed, dustTint, readDust(place, distance));
 });
 
+/** The rain and dust that a storm carries: gray, or the brown of its own smoke where it burns. */
+const rain = mix(vec3(0.105, 0.1, 0.098), vec3(0.15, 0.052, 0.014), fire.heat) as any;
+
 /** Puts `material` in the storm's air. What is `aloft`, 0 to 1, flies in the
  *  funnel's own rain and dust, which dims it within a field's length. */
 export function withAir<T extends NodeMaterial>(material: T, aloft?: any): T {
     const plain = readAir(output.rgb, positionWorld) as any;
     //  One bad number would spread over the whole frame in the bloom.
-    const seen = aloft ? mix(plain, vec3(0.105, 0.1, 0.098), smoothstep(22, 105, length(positionWorld.sub(cameraPosition))).mul(aloft).mul(0.62)) as any : plain;
+    const seen = aloft ? mix(plain, rain, smoothstep(22, 105, length(positionWorld.sub(cameraPosition))).mul(aloft).mul(0.62)) as any : plain;
     const sum = seen.r.add(seen.g).add(seen.b);
     material.outputNode = vec4(
         select(sum.greaterThanEqual(0).and(sum.lessThan(300)), seen, vec3(0.03)),
@@ -94,7 +97,7 @@ export function readPlainAir(color: any, place: any): any {
 export function withPlainAir<T extends NodeMaterial>(material: T, aloft?: any): T {
     const plain = readPlainAir(clamp(output.rgb, 0, 100), positionWorld);
     const lost = aloft && (varying(smoothstep(22, 105, length(positionWorld.sub(cameraPosition))).mul(aloft).mul(0.62)) as any);
-    material.outputNode = vec4(lost ? mix(plain, vec3(0.105, 0.1, 0.098), lost) : plain, output.a);
+    material.outputNode = vec4(lost ? mix(plain, rain, lost) : plain, output.a);
     material.fog = false;
     return material;
 }

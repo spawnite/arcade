@@ -1,0 +1,809 @@
+/* The lobby: my truck in the middle of the picture, and one block low on the right that starts a match. The block grows
+   upward from its corner, so what is pressed never moves. */
+.lob {
+    --unit: min(1vw, 1.78vh);
+    --edge: calc(var(--unit) * 2.5);
+    --cream: #f3ead9;
+    --ink: #14110c;
+    --dark: rgb(12 15 17 / 82%);
+    --rule: rgb(243 234 217 / 20%);
+    --wide: calc(var(--unit) * 30);
+    --row: calc(var(--unit) * 6.8);
+    --go: calc(var(--unit) * 8);
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    font-family: "Archivo", "Arial Narrow", sans-serif;
+    font-stretch: 74%;
+    font-weight: 800;
+    font-size: calc(var(--unit) * 1.4);
+    line-height: 1;
+    color: var(--cream);
+    background: linear-gradient(rgb(12 15 17 / 45%), transparent 24%), linear-gradient(-28deg, rgb(12 15 17 / 55%), transparent 38%);
+}
+.lob.is-gathering {
+    background: none;
+}
+.lob p {
+    margin: 0;
+}
+.lob-logo,
+.lob-title {
+    position: absolute;
+    left: var(--edge);
+    /* The top left corner, 64 px down, is the platform's own. */
+    top: max(calc(var(--unit) * 5), 74px, calc(var(--game-inset-top-left-height, 0px) + 0.6rem));
+    margin: 0;
+}
+.lob-logo {
+    display: flex;
+    align-items: flex-end;
+    font: inherit;
+    font-stretch: 62%;
+    font-weight: 900;
+    font-size: calc(var(--unit) * 5.6);
+    line-height: 0.8;
+    letter-spacing: -0.02em;
+    text-shadow: 0 1px 8px rgb(8 10 10 / 70%);
+}
+/* Letter by letter the wind has more of it. */
+.lob-logo span {
+    white-space: pre;
+    transform-origin: 50% 100%;
+    transform: translate(calc(var(--up) * var(--up) * 0.012em), calc(var(--up) * var(--up) * -0.022em)) rotate(calc(var(--up) * var(--up) * 1.7deg));
+}
+.lob-title {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 1.2);
+}
+.lob-title h1 {
+    margin: 0;
+    font: inherit;
+    font-weight: 900;
+    font-size: calc(var(--unit) * 3.6);
+    white-space: nowrap;
+    text-shadow: 0 1px 8px rgb(8 10 10 / 70%);
+}
+
+/* A place that is pressed, or only read: its box is the same. */
+.lob-spot {
+    min-width: 0;
+}
+.lob .lob-press {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    text-align: left;
+    color: var(--cream);
+    background: var(--dark);
+    box-shadow: none;
+}
+.lob button {
+    pointer-events: auto;
+    cursor: pointer;
+}
+/* A part of one block does not grow out of it. The engine's button writes its own scale on the element. */
+.lob button {
+    transform: none !important;
+}
+/* The engine's button lays its words in a box of its own. */
+.lob button.lob-press > span:only-child {
+    display: contents;
+}
+.lob button:focus-visible {
+    z-index: 1;
+    outline: max(3px, calc(var(--unit) * 0.3)) solid #fff;
+    outline-offset: -1px;
+}
+
+/* The top right corner. */
+.lob-top {
+    position: absolute;
+    top: max(1rem, var(--game-inset-top, 0px));
+    right: calc(1rem + var(--game-inset-right, 0px));
+    display: flex;
+    gap: 0.5rem;
+}
+.lob .lob-small {
+    width: auto;
+    height: max(2.75rem, calc(var(--unit) * 3));
+    padding: 0 max(1rem, calc(var(--unit) * 1.2));
+    white-space: pre;
+    font-size: max(1.05rem, calc(var(--unit) * 1.35));
+}
+@media (hover: hover) {
+    .lob button.lob-small:hover {
+        color: var(--ink);
+        background: var(--cream);
+    }
+}
+
+/* The one block: what is played, and under it what starts it. */
+.lob-block {
+    position: absolute;
+    right: calc(var(--edge) + var(--game-inset-right, 0px));
+    bottom: calc(var(--edge) + var(--game-inset-bottom, 0px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: var(--wide);
+}
+.lob-block .lob-mode {
+    height: var(--row);
+    padding: 0 calc(var(--unit) * 1.6) 0 0;
+    gap: calc(var(--unit) * 1.1);
+}
+.lob-mode img {
+    flex: none;
+    width: calc(var(--row) * 1.1);
+    height: 100%;
+    object-fit: cover;
+}
+.lob-modes > * + * {
+    border-top: max(1px, calc(var(--unit) * 0.12)) solid var(--rule);
+}
+.lob-row {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.4em;
+    min-width: 0;
+}
+.lob-row [role="status"] {
+    grid-column: 1 / -1;
+}
+.lob-row strong {
+    font-size: calc(var(--unit) * 2.3);
+    font-weight: 900;
+}
+.lob-row > * {
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.lob .lob-mode.is-chosen {
+    box-shadow: inset 0 0 0 max(2px, calc(var(--unit) * 0.2)) var(--cream);
+}
+@media (hover: hover) {
+    .lob button.lob-mode:hover {
+        background: rgb(52 55 56 / 92%);
+    }
+}
+.lob-change {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+    font-size: calc(var(--unit) * 1.5);
+}
+.truck-arrow {
+    flex: none;
+    width: 0.42em;
+    height: 0.6em;
+    background: currentcolor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.truck-arrow.is-back {
+    transform: scaleX(-1);
+}
+.truck-arrow:is(.is-down, .is-up) {
+    width: 0.6em;
+    height: 0.42em;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.truck-arrow.is-up {
+    transform: scaleY(-1);
+}
+.lob .lob-go,
+.lob-search {
+    height: var(--go);
+}
+.lob .lob-go {
+    justify-content: center;
+    gap: 0.35em;
+    white-space: nowrap;
+    font-size: calc(var(--unit) * 4.6);
+    color: var(--ink);
+    background: var(--cream);
+}
+.lob-go .line-mark {
+    height: 0.75em;
+    margin: 0;
+}
+.lob-go strong {
+    font-weight: 900;
+}
+@media (hover: hover) {
+    .lob button.lob-go:hover:enabled {
+        background: #fff;
+    }
+}
+.lob-with {
+    min-width: 0;
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+    font-size: 0.55em;
+}
+.lob .lob-private.is-still {
+    color: rgb(243 234 217 / 45%);
+}
+.lob .lob-private {
+    height: calc(var(--unit) * 4.6);
+    padding: 0 calc(var(--unit) * 1.6);
+    gap: 0.6em;
+    white-space: nowrap;
+}
+.lob-private strong {
+    font-size: calc(var(--unit) * 1.9);
+}
+.lob-private > .truck-arrow {
+    margin-left: auto;
+}
+@media (hover: hover) {
+    .lob button.lob-private:hover {
+        color: var(--ink);
+        background: var(--cream);
+    }
+}
+/* The private match's two: friends, and the start. */
+.lob-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: max(4px, calc(var(--unit) * 0.4));
+    padding-top: max(4px, calc(var(--unit) * 0.4));
+}
+.lob.is-private .lob-go {
+    font-size: calc(var(--unit) * 3.4);
+}
+.lob .lob-go.is-closed {
+    flex-direction: column;
+    gap: 0.25em;
+    cursor: default;
+    font-size: calc(var(--unit) * 1.75);
+    color: var(--cream);
+    background: rgb(52 55 56 / 88%);
+}
+.lob .is-closed strong {
+    font-size: 1.45em;
+    color: rgb(243 234 217 / 62%);
+}
+/* In the place of a start nobody can press here. */
+.lob .lob-go.is-told {
+    padding: 0 calc(var(--unit) * 1.6);
+    justify-content: flex-start;
+    font-size: calc(var(--unit) * 1.9);
+    color: var(--cream);
+    background: var(--dark);
+    border-top: max(1px, calc(var(--unit) * 0.12)) solid var(--rule);
+}
+.lob-go.is-told p {
+    display: flex;
+    gap: 0.25em;
+    min-width: 0;
+    line-height: 1.25;
+}
+/* In half the width the words go on in the next line. */
+.lob.is-private .lob-go.is-told {
+    padding: 0 calc(var(--unit) * 1);
+    font-size: calc(var(--unit) * 1.75);
+    white-space: normal;
+}
+.lob-pair .lob-go.is-told p {
+    flex-wrap: wrap;
+    gap: 0 0.25em;
+    line-height: 1.15;
+}
+.lob-pair .lob-name {
+    white-space: nowrap;
+}
+/* A long name gives way, never the words around it. */
+.lob-name {
+    min-width: 0;
+    overflow: hidden;
+    overflow: clip visible;
+    text-overflow: ellipsis;
+}
+/* Play, once it is pressed: the same box counts, and ends it. */
+.lob-search {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(var(--unit) * 0.5) calc(var(--unit) * 0.5) calc(var(--unit) * 0.5) calc(var(--unit) * 1.6);
+    box-sizing: border-box;
+    color: var(--ink);
+    background: var(--cream);
+}
+.lob-search b {
+    font-weight: 900;
+    font-size: calc(var(--unit) * 4.6);
+    font-variant-numeric: tabular-nums;
+}
+.lob .lob-cancel {
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 calc(var(--unit) * 3);
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    font-size: calc(var(--unit) * 2.1);
+    color: var(--cream);
+    background: var(--ink);
+    box-shadow: none;
+}
+@media (hover: hover) {
+    .lob .lob-cancel:hover {
+        background: rgb(60 56 48);
+    }
+}
+
+/* The private match: two rows it can be set to, and what comes of them, over its start. */
+.lob-set {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1.5fr;
+    align-items: center;
+    height: var(--row);
+    box-sizing: border-box;
+    padding: calc(var(--unit) * 0.6) calc(var(--unit) * 0.6);
+    background: var(--dark);
+}
+.lob-set + .lob-set {
+    border-top: max(1px, calc(var(--unit) * 0.12)) solid var(--rule);
+}
+.lob-set-name {
+    grid-column: 1 / -1;
+    padding: 0 calc(var(--unit) * 1);
+}
+.lob-set-note {
+    float: right;
+}
+.lob-set-value {
+    grid-row: 2;
+    grid-column: 2;
+    justify-self: center;
+    white-space: nowrap;
+    font-weight: 900;
+    font-size: calc(var(--unit) * 2);
+}
+.lob-set.is-still .lob-set-value {
+    grid-column: 1 / -1;
+}
+.lob .lob-turn {
+    grid-row: 2;
+    display: grid;
+    place-items: center;
+    width: max(2rem, calc(var(--unit) * 3.6));
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    font-size: calc(var(--unit) * 2);
+    color: var(--cream);
+    background: none;
+    box-shadow: none;
+}
+.lob .lob-turn:last-child {
+    grid-column: 3;
+}
+@media (hover: hover) {
+    .lob .lob-turn:hover {
+        color: var(--ink);
+        background: var(--cream);
+    }
+}
+.lob-sum {
+    box-sizing: border-box;
+    padding: calc(var(--unit) * 0.9) calc(var(--unit) * 1.6);
+    line-height: 1.25;
+    border-top: max(1px, calc(var(--unit) * 0.12)) solid var(--rule);
+    background: var(--dark);
+}
+.lob-sum.is-back {
+    display: flex;
+    gap: 0.25em;
+    white-space: nowrap;
+}
+
+/* What the own truck is dressed with, right under it, on one line with the top of the block and clear of it. */
+.lob-truck {
+    position: absolute;
+    left: min(50%, calc(100% - var(--wide) - var(--edge) - var(--game-inset-right, 0px) - var(--half) - 0.6rem));
+    top: var(--block, 61%);
+    transform: translateX(-50%);
+    --half: max(13.4rem, calc(var(--unit) * 16.5));
+}
+/* The road before the truck is free, and the truck is what a paint is tried on. */
+@media (min-aspect-ratio: 1/1) {
+    .lob-truck :is(.paints, .paints-say) {
+        top: calc(100% + 0.4rem);
+        bottom: auto;
+    }
+}
+
+/* An empty place on the road, as large as the truck that will stand there. */
+.lob-place {
+    position: absolute;
+    left: var(--middle, 25%);
+    top: var(--foot, 60%);
+    width: var(--box, 13rem);
+    transform: translate(-50%, -100%);
+}
+.lob .lob-empty {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    font-size: clamp(0.85rem, var(--box, 13rem) * 0.115, 2rem);
+    color: var(--cream);
+    background: none;
+    box-shadow: none;
+}
+.lob-empty svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    fill: rgb(12 15 17 / 42%);
+    stroke: var(--cream);
+    stroke-width: 1.3;
+    stroke-dasharray: 5 3.500;
+    stroke-linejoin: round;
+}
+.lob-empty .is-plus {
+    stroke-width: 6;
+    stroke-dasharray: none;
+}
+.lob-empty svg + span {
+    position: absolute;
+    inset: auto 6% 19%;
+    line-height: 1;
+    text-align: center;
+}
+@media (hover: hover) {
+    .lob .lob-empty:hover svg {
+        fill: rgb(12 15 17 / 75%);
+        stroke-dasharray: none;
+    }
+}
+
+/* In a further row, where trucks stand before it, it only asks, right where the name of that friend will be. */
+.lob-place.is-far {
+    width: max-content;
+}
+.lob-place.is-far .lob-empty {
+    display: flex;
+    align-items: center;
+    height: max(2.2rem, calc(var(--unit) * 2.6));
+    padding: 0 0.7em;
+    font-size: max(0.85rem, calc(var(--unit) * 1.3));
+    background: rgb(12 15 17 / 60%);
+    outline: max(2px, calc(var(--unit) * 0.14)) dashed var(--cream);
+    outline-offset: -1px;
+}
+.is-touch .lob-place.is-far .lob-empty {
+    height: 2.75rem;
+}
+.is-far .lob-empty svg {
+    display: inline-block;
+    width: 1.5em;
+    margin: -0.3em 0.35em -0.3em -0.2em;
+    vertical-align: middle;
+    fill: none;
+}
+.is-far .lob-empty svg > :not(.is-plus) {
+    display: none;
+}
+.is-far .lob-empty .is-plus {
+    stroke-width: 9;
+}
+.is-far .lob-empty svg + span {
+    position: static;
+    white-space: nowrap;
+}
+/* An outline as small as on a very low phone has room for one word. */
+.is-small .lob-more {
+    display: none;
+}
+.is-small .lob-empty .is-plus {
+    transform: translateY(-6px);
+}
+/* Where the names of more rows than one leave it no room: beside the way out on a phone on its side, and on a short upright one
+   to the right of the title. */
+.lob-place.is-corner {
+    left: auto;
+    right: calc(11rem + var(--right, 0px));
+    top: calc(1rem + var(--top, 0px));
+    transform: none;
+}
+@media (max-aspect-ratio: 1/1) {
+    .lob-place.is-corner {
+        right: calc(0.5rem + var(--right, 0px));
+        top: calc(max(4.4rem + var(--top, 0px), var(--game-inset-top-left-height, 0px) + 0.6rem));
+    }
+}
+@media (hover: hover) {
+    .lob .is-far .lob-empty:hover {
+        color: var(--ink);
+        background: var(--cream);
+    }
+    .lob .is-far .lob-empty:hover svg {
+        stroke: var(--ink);
+        fill: none;
+    }
+}
+
+/* Who is here, where the picture does not hold their trucks. */
+.lob-crew {
+    position: absolute;
+    left: var(--edge);
+    top: max(calc(var(--unit) * 11), 9.5rem);
+    display: grid;
+    gap: calc(var(--unit) * 0.25);
+    width: max(11rem, calc(var(--unit) * 15));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: max(0.85rem, calc(var(--unit) * 1.35));
+}
+.lob-person {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    height: max(1.45rem, calc(var(--unit) * 2.35));
+    padding: 0 0.6em;
+    background: var(--dark);
+    border-left: 0.5em solid var(--paint);
+}
+.lob-person .lob-name {
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.lob-person svg {
+    flex: none;
+    width: 1em;
+    height: 1em;
+}
+.lob-person-is {
+    flex: none;
+    margin-left: auto;
+    font-size: 0.85em;
+}
+.lob-person.is-speaking {
+    box-shadow: 0 0 0 2px var(--cream);
+}
+.lob-person.is-loading .lob-name {
+    opacity: 0.6;
+}
+
+@media (max-height: 600px) {
+    .is-touch .lob-crew {
+        top: calc(4.5rem + var(--top));
+        left: calc(1rem + var(--left));
+        gap: 1px;
+    }
+}
+
+/* Until this device has driven a match. */
+.lob-keys {
+    position: absolute;
+    left: var(--edge);
+    bottom: var(--edge);
+    display: grid;
+    gap: 0.5em;
+    margin: 0;
+    font-size: max(0.8rem, calc(var(--unit) * 1.15));
+    text-shadow: 0 1px 6px rgb(8 10 10 / 80%);
+}
+.lob-keys div {
+    display: grid;
+    grid-template-columns: 4.6em auto;
+    align-items: center;
+    gap: 0.7em;
+}
+.lob-keys dt {
+    justify-self: start;
+    padding: 0.3em 0.45em;
+    color: var(--ink);
+    text-shadow: none;
+    background: var(--cream);
+}
+.lob-keys dd {
+    margin: 0;
+}
+
+/* A tall window on a computer. */
+@media (max-aspect-ratio: 1/1) {
+    .lob:not(.is-touch) {
+        --unit: min(2vw, 1.1vh);
+    }
+}
+
+/* By finger: nothing to press is lower than a fingertip. */
+.lob.is-touch {
+    --edge: 1rem;
+    --wide: 18rem;
+    --row: 3.75rem;
+    --go: 4.25rem;
+    --left: var(--game-inset-left, env(safe-area-inset-left, 0px));
+    --right: var(--game-inset-right, env(safe-area-inset-right, 0px));
+    --top: var(--game-inset-top, env(safe-area-inset-top, 0px));
+    --under: var(--game-inset-bottom, env(safe-area-inset-bottom, 0px));
+    font-size: 0.9rem;
+}
+.is-touch .lob-block {
+    right: calc(var(--edge) + var(--right));
+    bottom: calc(var(--edge) + var(--under));
+}
+.is-touch .lob-truck {
+    --half: 8.75rem;
+    left: min(50%, calc(100% - var(--wide) - var(--edge) - var(--right) - var(--half) - 0.5rem));
+}
+.is-touch .lob-top {
+    top: calc(1rem + var(--top));
+    right: calc(1rem + var(--right));
+}
+.lob.is-touch .lob-small {
+    height: 2.75rem;
+    padding: 0 0.9rem;
+    font-size: 1.05rem;
+}
+/* Beside the platform's corner, on one line with it. */
+.is-touch :is(.lob-logo, .lob-title) {
+    left: calc(max(4.75rem + var(--left), var(--game-inset-top-left-width, 0px) + 0.6rem));
+    top: calc(1rem + var(--top));
+    height: 2.75rem;
+    align-items: center;
+}
+.is-touch .lob-logo {
+    font-size: 2.5rem;
+}
+.is-touch .lob-title {
+    gap: 0.7rem;
+}
+.is-touch .lob-title h1 {
+    font-size: 1.5rem;
+}
+.is-touch .lob-block .lob-mode {
+    padding: 0 1rem 0 0;
+    gap: 0.7rem;
+}
+.is-touch .lob-row strong {
+    font-size: 1.35rem;
+}
+.is-touch .lob-change {
+    font-size: 1.05rem;
+}
+.lob.is-touch .lob-go,
+.is-touch .lob-search b {
+    font-size: 2.4rem;
+}
+.lob.is-touch .lob-search {
+    padding: 0.35rem 0.35rem 0.35rem 1rem;
+}
+.lob.is-touch .lob-cancel {
+    padding: 0 1.75rem;
+    font-size: 1.3rem;
+}
+.lob.is-touch .lob-private {
+    height: 2.75rem;
+    padding: 0 0.9rem;
+    gap: 0.5em;
+}
+.is-touch .lob-private strong {
+    font-size: 1.15rem;
+}
+.lob.is-touch.is-private .lob-go {
+    font-size: 1.95rem;
+}
+.lob.is-touch .lob-go.is-closed {
+    font-size: 1rem;
+}
+.lob.is-touch .lob-go.is-told {
+    padding: 0 1rem;
+    font-size: 1.15rem;
+}
+.lob.is-touch.is-private .lob-go.is-told {
+    padding: 0 0.7rem;
+    font-size: 1rem;
+}
+.is-touch .lob-set {
+    grid-template-columns: 1fr 2.75rem auto 2.75rem;
+    grid-template-rows: 1fr;
+    height: 3.25rem;
+    padding: 0.25rem 0.25rem 0.25rem 1rem;
+}
+.is-touch .lob-set-name {
+    grid-column: 1;
+    padding: 0;
+    line-height: 1.15;
+}
+.is-touch .lob-set-note {
+    display: none;
+}
+.is-touch .lob-set-value {
+    grid-row: 1;
+    grid-column: 3;
+    width: 7.4rem;
+    text-align: center;
+    font-size: 1.05rem;
+}
+.is-touch .lob-set.is-still .lob-set-value {
+    grid-column: 2 / -1;
+    width: auto;
+    padding-right: 0.75rem;
+    justify-self: end;
+}
+.lob.is-touch .lob-turn {
+    grid-row: 1;
+    grid-column: 2;
+    width: 100%;
+    font-size: 1.2rem;
+}
+.lob.is-touch .lob-turn:last-child {
+    grid-column: 4;
+}
+.is-touch .lob-sum {
+    padding: 0.55rem 1rem;
+}
+
+/* Upright: the block has the whole width under a thumb, the truck's bar over it, and the name stands over the road. */
+@media (max-aspect-ratio: 1/1) {
+    .lob.is-touch {
+        background: linear-gradient(rgb(12 15 17 / 50%), transparent 24%, transparent 55%, rgb(12 15 17 / 55%));
+    }
+    .is-touch .lob-block {
+        left: calc(1rem + var(--left));
+        right: calc(1rem + var(--right));
+        width: auto;
+        max-width: 30rem;
+        margin: 0 auto;
+    }
+    .is-touch .lob-truck {
+        left: 50%;
+        top: auto;
+        bottom: calc(var(--edge) + var(--under) + var(--row) + var(--go) + 2.75rem + 0.6rem);
+    }
+    .is-touch.is-private .lob-truck {
+        bottom: calc(var(--edge) + var(--under) + 6.5rem + 2.25rem + var(--go) + 0.6rem);
+    }
+    .is-touch :is(.lob-logo, .lob-title) {
+        left: calc(1rem + var(--left));
+        top: calc(max(4.4rem + var(--top), var(--game-inset-top-left-height, 0px) + 0.6rem));
+    }
+}
+
+/* On its side a phone is low: the private match's rows are as low as a finger allows, so the trucks stand clear of them. */
+@media (max-height: 600px) and (min-aspect-ratio: 1/1) {
+    .is-touch .lob-set {
+        height: 2.75rem;
+        padding-block: 0;
+    }
+    .is-touch .lob-sum {
+        padding-block: 0.4rem;
+    }
+    .lob.is-touch.is-private .lob-go {
+        height: 3.5rem;
+    }
+}

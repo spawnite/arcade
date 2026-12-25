@@ -51,11 +51,16 @@ import {
 import { readHeight } from "../../world/land";
 import { readHeightNode } from "../land/heightNodes";
 import { atmosphere } from "../sky";
+import { isFilm } from "../film";
 import { shown } from "../scene";
 import { isWarming } from "../warm";
-import { createScan, readScanOn, scanUniforms } from "./scan";
-import { cloudBase, readAxis, readRadius, skyBehind, skyBroad, stormUniforms } from "./atmosphere";
+import { createFlames } from "./flames";
+import { createScan, readScanOn, scanSpot, scanUniforms } from "./scan";
+import { cloudBase, mainSpot, makeAxis, makeRadius, pickSpot, readAxis as mainAxis, readRadius as mainRadius, skyBehind, skyBroad, stormUniforms } from "./atmosphere";
 import { readStormNoise } from "./noise";
+import { readFirst } from "./nearest";
+import { stepOthers } from "./others";
+import { areMany } from "./storms";
 
 const u = stormUniforms;
 
@@ -69,9 +74,10 @@ const readWay = () => {
 /** How deep each ray's share of the funnel lies: at the funnel's middle,
  *  or a hand over the ground where the ray lands first, so a rise in the
  *  land never cuts the dust off in a hard line. */
-const makeFunnelDepth = (strides: number, halves: number) => Fn(([rd, shown]: [any, any]) => {
+const makeFunnelDepth = (strides: number, halves: number, isMany: boolean) => Fn(([rd, shown]: [any, any]) => {
     const flat = vec2(rd.x, rd.z);
-    const foot = vec2(u.foot.x, u.foot.y).add(u.lean.mul(0.25)).sub(vec2(u.eye.x, u.eye.z));
+    const spot = isMany ? pickSpot(rd) : mainSpot;
+    const foot = vec2(spot.foot.x, spot.foot.y).add(spot.lean.mul(0.25)).sub(vec2(u.eye.x, u.eye.z));
     const middle = max(dot(foot, flat).div(max(dot(flat, flat), 0.02)), 2);
     //  Where the ray first meets the land before the funnel's middle: walked
     //  over the true rise and fall, or a swell of the field cuts the foot.
@@ -129,14 +135,14 @@ function makeNet() {
 /** How far from a cell's middle its corners are looked at, in cells: a little past them, for the
  *  picture is read softly. */
 const lookPast = 0.62;
-const layNet = /*@__PURE__*/ Fn(() => {
+const layNet = (isMany: boolean) => Fn(() => {
     //  Most of the screen has no storm on it: such a cell is folded away, and costs no dot.
     const cell = attribute("cell", "vec2") as any;
     const lookAt = (x: number, y: number) => (atmosphere.picture.sample(cell.add(vec2((x * lookPast) / net.across, (y * lookPast) / net.down))) as any).level(0).a;
     const most = max(max(max(lookAt(-1, -1), lookAt(1, -1)), max(lookAt(-1, 1), lookAt(1, 1))), lookAt(0, 0)) as any;
     const said = vec4(0, 0, 2, 1).toVar() as any;
     If(most.greaterThan(0.003), () => {
-        const laid = cameraProjectionMatrix.mul(makeFunnelDepth(6, 4)(readCornerWay(), float(1))) as any;
+        const laid = cameraProjectionMatrix.mul(makeFunnelDepth(6, 4, isMany)(readCornerWay(), float(1))) as any;
         said.assign(vec4(positionGeometry.x, positionGeometry.y, laid.z.div(laid.w), 1));
     });
     return said;
@@ -169,7 +175,7 @@ export function setSoftness(share: number, isCoarse: boolean) {
     const far = spread / Math.max(share, 0.05);
     looks.across.value.set(isCoarse ? far : 1.7, isCoarse ? far : 0.68);
     looks.along.value.set(isCoarse ? -far : -0.68, isCoarse ? far : 1.7);
-    looks.middle.value = isCoarse ? 0 : 0.32;
+    looks.middle.value = isFilm ? 1 : isCoarse ? 0 : 0.32;
 }
 /** The picture at this pixel, its neighbors with it: the picture is half the
  *  screen's size, and its grain would show at the funnel's edge. */
@@ -187,15 +193,23 @@ const readSoftly = (isBare: boolean) => {
  *  no detail. The streaks lie on the funnel's own round and turn with it.
  *  x is how much light a streak catches, 1 for none; y its height, 0 to 1;
  *  z and w how bright and how white the reading's sheet of light lies on it. */
-const makeGrain = (isBare: boolean) => Fn(([shown]: [any]) => {
+const makeGrain = (isBare: boolean, isMany: boolean) => Fn(([shown]: [any]) => {
     const said = vec4(1, 0.5, 0, 0).toVar();
+    /** The reading lies on one storm alone. */
+    const readLight = (at: any, relief: any, facing: any, own: any) => {
+        const light = readScanOn(at, relief, facing) as any;
+        return own ? light.mul(select(abs(own.sub(scanSpot.own)).lessThan(0.5), float(1), float(0))) : light;
+    };
     //  Most of the screen has no funnel on it, and pays nothing.
     If(shown.greaterThan(0.004), () => {
     const noise = readStormNoise();
     const rd = readWay().toVar();
     const flat = vec2(rd.x, rd.z);
     const flatLength = max(dot(flat, flat), 0.0004);
-    const foot = vec2(u.foot.x, u.foot.y).sub(vec2(u.eye.x, u.eye.z));
+    const picked = isMany ? pickSpot(rd) : undefined;
+    const [which, clear] = [picked ?? mainSpot, picked?.clear ?? float(1)] as const;
+    const [readAxis, readRadius] = isMany ? [makeAxis(which), makeRadius(which)] : [mainAxis, mainRadius];
+    const foot = vec2(which.foot.x, which.foot.y).sub(vec2(u.eye.x, u.eye.z));
     const away = max(dot(foot, flat).div(flatLength), 0).toVar();
     /** How squarely the ray meets the face, 0 at the outline. */
     const square = float(0).toVar();
@@ -243,13 +257,14 @@ const makeGrain = (isBare: boolean) => Fn(([shown]: [any]) => {
     };
     const way = vec2(u.sun.x, u.sun.z) as any;
     const across = arm.x.mul(way.y).sub(arm.y.mul(way.x));
-    const lean = select(across.greaterThan(0), float(0.03), float(-0.03)) as any;
+    //  Over a few degrees where it faces the sun, or its light would turn on a line there.
+    const lean = clamp(across.div(max(length(arm).mul(length(way)), 0.001)).mul(4), -1, 1).mul(0.03) as any;
     const big = layer(isBare ? 9 : 5, isBare ? 9 : 15, 0.3, lean) as any;
     if (isBare) {
         //  One layer of lumps, and the reading's ring over them.
-        const settled = smoothstep(-0.1, 0.6, square).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, 2.5, p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(0.3, 0.06, loose));
+        const settled = smoothstep(-0.1, 0.6, square).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, 2.5, p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(0.3, 0.06, loose)).mul(clear);
         const lit = clamp(float(1).add(big.x.sub(0.5).mul(0.7)).add(big.y.mul(1.6)), 0.4, 1.8);
-        said.assign(vec4(mix(float(1), lit, settled) as any, float(0.5), readScanOn(p, big.x, square) as any));
+        said.assign(vec4(mix(float(1), lit, settled) as any, float(0.5), readLight(p, big.x, square, which.own) as any));
         return;
     }
     const fine = wind(9, 5.2, 0.5, lean) as any;
@@ -269,8 +284,8 @@ const makeGrain = (isBare: boolean) => Fn(([shown]: [any]) => {
     //  Gone right at the lens, far off, and up in the cloud.
     //  Some ridges catch the light and most do not.
     const some = smoothstep(0.3, 0.7, texture3D(noise, vec3(spot.mul(2), h.div(70), float(0.4)), 0).r as any).mul(0.75).add(0.25) as any;
-    const share = smoothstep(mix(float(0.12), float(-0.1), beside), 0.6, square).mul(mix(some, float(1), beside.mul(0.45))).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, mix(float(2.5), float(17), smoothstep(-0.12, -0.45, rd.y)), p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(1.1, 0.35, length(fwidth(p)))).mul(smoothstep(0.3, 0.06, loose)).mul(u.crisp);
-    said.assign(vec4(mix(float(1), clamp(light, 0.4, 1.8), share) as any, mix(mix(float(0.5), height, share), height.sub(0.5).mul(1.8).add(0.5), beside) as any, readScanOn(p, height, square) as any));
+    const share = smoothstep(mix(float(0.12), float(-0.1), beside), 0.6, square).mul(mix(some, float(1), beside.mul(0.45))).mul(smoothstep(5, 16, away)).mul(smoothstep(420, 160, away)).mul(smoothstep(-1, mix(float(2.5), float(17), smoothstep(-0.12, -0.45, rd.y)), p.y.sub(u.ground))).mul(smoothstep(cloudBase * 0.72, 38, h)).mul(smoothstep(1.1, 0.35, length(fwidth(p)))).mul(smoothstep(0.3, 0.06, loose)).mul(u.crisp).mul(clear);
+    said.assign(vec4(mix(float(1), clamp(light, 0.4, 1.8), share) as any, mix(mix(float(0.5), height, share), height.sub(0.5).mul(1.8).add(0.5), beside) as any, readLight(p, height, square, which.own) as any));
     });
     return said;
 });
@@ -304,55 +319,70 @@ export function createStorm(isBare: boolean) {
     //  Bare, last of all that is solid: only what nothing stands before is worked out.
     dome.renderOrder = isBare ? 60 : -100;
     dome.frustumCulled = false;
-    const front = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false });
-    const seen = readPicture().toVar();
-    //  Below the horizon the picture holds the open sky behind the funnel too,
-    //  where the land stands: what is laid over the land is the funnel alone.
-    const way = readWay();
-    //  Taken out by brightness, so a thin edge keeps its hue.
-    const weigh = vec3(0.3, 0.59, 0.11);
-    const bright = max(dot(seen.rgb, weigh), 0.0001);
-    const share = bright.sub((isBare ? (varying(dot(skyBroad(readCornerWay()), weigh)) as any) : dot(skyBehind(way), weigh)).mul(seen.a.oneMinus())).div(bright.mul(max(seen.a, 0.04)));
-    const alone = seen.rgb.mul(clamp(share, 0.12, 1.4));
-    const grain = makeGrain(isBare)(seen.a).toVar() as any;
-    front.colorNode = mix(alone, seen.rgb, smoothstep(0, 0.14, way.y)).mul(mix(float(1), grain.x, smoothstep(0.1, 0.6, seen.a))).add(mix(scanUniforms.color as any, vec3(1), grain.w).mul(grain.z.max(0)).add((scanUniforms.mineColor as any).mul(grain.z.negate().max(0))).mul(smoothstep(0.2, 0.8, seen.a)));
-    //  A soft edge tears along the same streaks.
-    const thin = seen.a.mul(seen.a.oneMinus()).mul(4) as any;
-    const deep = isBare ? undefined : (clamp(viewZToPerspectiveDepth(makeFunnelDepth(8, 6)(way, seen.a).z, cameraNear, cameraFar), 0, 1).toVar() as any);
-    const laid = clamp(seen.a.add(grain.y.sub(0.5).mul(thin).mul(0.5)), 0, 1);
-    //  A phone's card draws in tiles, and to read the depth in the middle of a
-    //  picture it must put them all away and take them up again.
-    front.opacityNode = deep ? laid.mul(readCover(deep)) : laid;
-    if (isBare) {
-        //  Most of the screen has no storm on it, and is done with after the first look.
-        const [color, much] = [front.colorNode, front.opacityNode] as any[];
-        const painted = Fn(() => {
-            const said = vec4(0).toVar();
-            If(seen.a.greaterThan(0.004), () => {
-                said.assign(vec4(color, much));
-            });
-            return said;
-        })().toVar() as any;
-        [front.colorNode, front.opacityNode] = [painted.rgb, painted.a];
-    }
-    if (deep) front.depthNode = deep;
-    else Object.assign(front, { vertexNode: layNet() as any, side: DoubleSide });
-    front.fog = false;
-    const veil = new Mesh(isBare ? makeNet() : new SphereGeometry(60, 16, 8), front);
-    veil.renderOrder = 20;
-    veil.frustumCulled = false;
+    /** The funnel before the sky, for one storm or for more. */
+    const makeVeil = (isMany: boolean) => {
+        const front = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false });
+        const seen = readPicture().toVar();
+        //  Below the horizon the picture holds the open sky behind the funnel too,
+        //  where the land stands: what is laid over the land is the funnel alone.
+        const way = readWay();
+        //  Taken out by brightness, so a thin edge keeps its hue.
+        const weigh = vec3(0.3, 0.59, 0.11);
+        const bright = max(dot(seen.rgb, weigh), 0.0001);
+        const share = bright.sub((isBare ? (varying(dot(skyBroad(readCornerWay()), weigh)) as any) : dot(skyBehind(way), weigh)).mul(seen.a.oneMinus())).div(bright.mul(max(seen.a, 0.04)));
+        const alone = seen.rgb.mul(clamp(share, 0.12, 1.4));
+        const grain = makeGrain(isBare, isMany)(seen.a).toVar() as any;
+        front.colorNode = mix(alone, seen.rgb, smoothstep(0, 0.14, way.y)).mul(mix(float(1), grain.x, smoothstep(0.1, 0.6, seen.a))).add(mix(scanUniforms.color as any, vec3(1), grain.w).mul(grain.z.max(0)).add((scanUniforms.mineColor as any).mul(grain.z.negate().max(0))).mul(smoothstep(0.2, 0.8, seen.a)));
+        //  A soft edge tears along the same streaks.
+        const thin = seen.a.mul(seen.a.oneMinus()).mul(4) as any;
+        const deep = isBare ? undefined : (clamp(viewZToPerspectiveDepth(makeFunnelDepth(8, 6, isMany)(way, seen.a).z, cameraNear, cameraFar), 0, 1).toVar() as any);
+        const laid = clamp(seen.a.add(grain.y.sub(0.5).mul(thin).mul(0.5)), 0, 1);
+        //  A phone's card draws in tiles, and to read the depth in the middle of a
+        //  picture it must put them all away and take them up again.
+        front.opacityNode = deep ? laid.mul(readCover(deep)) : laid;
+        if (isBare) {
+            //  Most of the screen has no storm on it, and is done with after the first look.
+            const [color, much] = [front.colorNode, front.opacityNode] as any[];
+            const painted = Fn(() => {
+                const said = vec4(0).toVar();
+                If(seen.a.greaterThan(0.004), () => {
+                    said.assign(vec4(color, much));
+                });
+                return said;
+            })().toVar() as any;
+            [front.colorNode, front.opacityNode] = [painted.rgb, painted.a];
+        }
+        if (deep) front.depthNode = deep;
+        else Object.assign(front, { vertexNode: layNet(isMany)() as any, side: DoubleSide });
+        front.fog = false;
+        const veil = new Mesh(isBare ? makeNet() : new SphereGeometry(60, 16, 8), front);
+        veil.renderOrder = 20;
+        veil.frustumCulled = false;
+        veil.name = front.name = "storm front";
+        return veil;
+    };
+    const veil = makeVeil(false);
+    let veils: Mesh | undefined;
+    let flames: ReturnType<typeof createFlames> | undefined;
     const scan = isBare ? undefined : createScan();
     //  The names a profile lists and hides them by.
-    [dome.name, veil.name] = ["storm sky", "storm front"];
     if (scan) scan.name = "storm scan";
-    [sky.name, front.name] = ["storm sky", "storm front"];
+    dome.name = sky.name = "storm sky";
     group.add(dome, veil, ...(scan ? [scan] : []));
     let wasX = 0;
     let wasZ = 0;
     return {
         object: group,
+        /** The veil for more than one storm and the flames of the last, made once: what is built of them ahead stands for the ones drawn. */
+        readVeils(): [Mesh, Group] {
+            if (!veils) group.add((veils = makeVeil(true)));
+            if (!flames) group.add((flames = createFlames(isBare)).object);
+            veils.visible = false;
+            return [veils, flames.object];
+        },
         update(camera: PerspectiveCamera) {
-            const { storm } = shown;
+            const storm = shown.storms[readFirst()]!;
+            stepOthers();
             u.seconds.value = shown.clock % 4000;
             const movedX = storm.x - wasX;
             const movedZ = storm.z - wasZ;
@@ -367,6 +397,13 @@ export function createStorm(isBare: boolean) {
             u.ground.value = readHeight(at.x, at.z);
             dome.position.copy(camera.position);
             veil.position.copy(camera.position);
+            const isMany = areMany() && !!veils;
+            veil.visible = !isMany;
+            flames?.update();
+            if (veils) {
+                veils.visible = isMany;
+                veils.position.copy(camera.position);
+            }
             if (!scan) return;
             scan.position.copy(camera.position);
             //  It lies over the whole picture: with no reading it is not drawn.

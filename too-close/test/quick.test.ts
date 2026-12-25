@@ -5,6 +5,8 @@ import { expect, it, onTestFinished } from "vitest";
 import { game } from "../src/game";
 import { decideSearch, quickMatch, readSearch } from "../src/round/quick";
 import { rounds } from "../src/round/rounds";
+import { readWay } from "../src/round/way";
+import { readRealPeople } from "../src/royale/seats";
 import { After, findRound, gatherSeconds, Line, othersSeconds, overSeconds, readySeconds, QuickState, RoundPhase, RoundTrait, StandingTrait, stormSeconds } from "../src/round/roundRecord";
 
 const roundOf = (world: World) => findRound(world)!.get(RoundTrait)!;
@@ -33,7 +35,7 @@ const open = async (onJoinQueue?: (request: TestQueueJoinRequest) => "unavailabl
     return { lobby, storm, match, asked };
 };
 
-it("takes the whole group along at the maker's press, counts down, and brings it back", async () => {
+it("takes the whole group along at the maker's press, counts down, and brings each of them back", async () => {
     const { lobby, storm, match, asked } = await open();
     const [ada, bea] = await lobby.joinPages([{ name: "Ada" }, { name: "Bea" }]);
     await lobby.play(0.5);
@@ -75,9 +77,11 @@ it("takes the whole group along at the maker's press, counts down, and brings it
     );
     await storm.playUntil(() => roundOf(storm.world).phase === RoundPhase.Over, { maxSeconds: 8 });
     await storm.play(0.5);
-    //  The page is on its way home before an answer could reach it.
+    //  The page is on its way home before an answer could reach it. Each person's press is their own, and the board's
+    //  end brings the friend after them.
     void sendCommand(adaThere!.world, quickMatch.commands.goBack, {});
-    await storm.playUntil(() => lobby.pages.length === 4);
+    await storm.playUntil(() => lobby.pages.length === 3, { maxSeconds: 5 });
+    await storm.playUntil(() => lobby.pages.length === 4, { maxSeconds: overSeconds + 3 });
     await lobby.play(0.5);
     expect(peopleOf(lobby.world)).toEqual(["Ada", "Bea"]);
     expect(roundOf(lobby.world)).toMatchObject({ line: Line.Waiting, quick: QuickState.Open });
@@ -98,7 +102,7 @@ const toBoard = async (...answers: Parameters<typeof open>) => {
         setTrait(step, findRound(step.world)!, RoundTrait, { startedAt: roundOf(step.world).startedAt - stormSeconds + 5 }),
     );
     await storm.playUntil(() => roundOf(storm.world).phase === RoundPhase.Over, { maxSeconds: 8 });
-    return { ...made, page: storm.pages[0]!, afterOf: () => carsOf(storm.world).find((car) => car.isPerson)?.after };
+    return { ...made, page: storm.pages[0]!, afterOf: () => readWay(storm.pages[0]!.player) };
 };
 
 it("never starts another round by itself: the board takes everybody back to the lobby", async () => {
@@ -148,6 +152,20 @@ it("gives the buttons back where the way back is refused, and tries again at a p
     expect(tries).toBe(3);
 }, 120_000);
 
+it("leaves nobody at a board whose way back stays shut: the game's page says why", async () => {
+    const { storm } = await toBoard(undefined, () => ReturnRefusal.StartRefused);
+    await storm.play(overSeconds + 25);
+    expect(readRealPeople(storm.world)).toHaveLength(1);
+    await storm.playUntil(() => readRealPeople(storm.world).length === 0, { maxSeconds: 10 });
+}, 120_000);
+
+it("starts at nobody's word in a room of the queue", async () => {
+    const storm = await openStorm();
+    const ada = await storm.joinPage({ name: "Ada", loaded: false });
+    expect(await storm.playUntil(sendCommand(ada.world, rounds.commands.start, {}))).toMatchObject({ status: "refused", reason: "already-started" });
+    expect(roundOf(storm.world).line).toBe(Line.Waiting);
+}, 60_000);
+
 it("lets one whose way back is refused look for another match", async () => {
     const { storm, page, asked, afterOf } = await toBoard(undefined, () => ReturnRefusal.StartRefused);
     await storm.play(overSeconds + 2);
@@ -177,12 +195,15 @@ it("stops a search, and says when one could not start", async () => {
     expect(await lobby.playUntil(sendCommand(ada.world, rounds.commands.start, {}))).toMatchObject({ status: "accepted" });
 }, 60_000);
 
-it("offers no quick match where no queue runs", async () => {
+it("offers the same press where no queue runs", async () => {
     const room = await startTestRoom({ game, kind: "lobby", privateRoom: { leaderPlayerId: requirePlayerId("Ada") } });
     onTestFinished(() => room.close());
     const ada = await room.joinPage({ name: "Ada" });
     await room.play(0.5);
-    expect(roundOf(ada.world).quick).toBe(QuickState.None);
+    expect(roundOf(ada.world).quick).toBe(QuickState.Open);
+    expect(await room.playUntil(sendCommand(ada.world, quickMatch.commands.search, {}))).toMatchObject({ status: "accepted" });
+    await room.play(0.5);
+    expect(roundOf(ada.world).quick).toBe(QuickState.Searching);
 });
 
 /** A quick room of its own, with pages that come when the test says. */

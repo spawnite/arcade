@@ -1,14 +1,14 @@
 import { expect, it } from "vitest";
 import { car, CarMode, makeCarState, restControls, stepCar } from "../src/car/drive";
-import { makeStormMoment, readStorm } from "../src/storm/path";
+import { loneStorm, makeStormMoment, readStorm } from "../src/storm/path";
 
-const seed = 3;
+const plan = { seed: 3, storms: [loneStorm] };
 const from = 40;
 const storm = makeStormMoment();
 
 /** A car behind the storm, `far` metres off, its nose turned `nose` from away. */
 function placeCar(far: number, nose: number, speed: number) {
-    readStorm(seed, from, storm);
+    readStorm(plan, 0, from, storm);
     const pace = Math.hypot(storm.vx, storm.vz);
     const awayX = -storm.vx / pace;
     const awayZ = -storm.vz / pace;
@@ -21,7 +21,7 @@ function placeCar(far: number, nose: number, speed: number) {
 function drive(state: ReturnType<typeof placeCar>, seconds: number, input: Partial<typeof restControls>, isStormy = true) {
     for (let i = 1; i <= seconds * 60; i++) {
         const now = from + i / 60;
-        stepCar(state, { ...restControls, ...input }, { now, seed, stormSeconds: isStormy ? now : -1, isHeld: false }, 1 / 60);
+        stepCar(state, { ...restControls, ...input }, { now, plan, stormSeconds: isStormy ? now : -1, isHeld: false }, 1 / 60);
     }
     return Math.hypot(state.velocity.x, state.velocity.z);
 }
@@ -66,4 +66,17 @@ it("gains no more from Boost in a jump than on the ground", () => {
     state.position.y += 1;
     state.mode = CarMode.Air;
     expect(drive(state, 0.8, { throttle: 1, boost: true }, false)).toBeGreaterThan(28);
+});
+
+it("lets a slam that is asked for all the time go once in three and a half seconds, however it is asked", () => {
+    const state = placeCar(400, 0, 20);
+    const pressed: number[] = [];
+    for (let i = 1; i <= 12 * 60; i++) {
+        const before = state.slamAt;
+        const now = from + i / 60;
+        stepCar(state, { ...restControls, throttle: 1, slamRight: i % 2 === 0, slamLeft: i % 7 === 0 }, { now, plan, stormSeconds: -1, isHeld: false }, 1 / 60);
+        if (state.slamAt !== before) pressed.push(now);
+    }
+    expect(pressed.length).toBeGreaterThan(2);
+    for (const [index, at] of pressed.slice(1).entries()) expect(at - pressed[index]!).toBeGreaterThan(3.5);
 });

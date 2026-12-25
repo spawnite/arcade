@@ -1,6 +1,6 @@
-import { paintItems, readPaintItem } from "../../car/items";
+import { everyPaint, readPaintItem } from "../../car/items";
 
-/** Each paint's color, by its place in the picker. */
-export const paints = paintItems.map(({ color }) => color);
+/** Each paint's color: the picker's first, in its order. */
+export const paints = everyPaint.map(({ color }) => color);
 
 export const readPaint = (paint: number) => readPaintItem(paint).color;

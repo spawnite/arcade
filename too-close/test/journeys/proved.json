@@ -1,0 +1,14 @@
+[
+    { "what": "Private battle royale: one presses Play again and one does not", "file": "ownRoom.test.ts", "test": "puts nobody into the next match who did not press" },
+    { "what": "The same from the board, and everybody pressing", "file": "ownRoom.test.ts", "test": "goes on from the board of the royale as soon as everybody pressed" },
+    { "what": "Play again pressed and taken back", "file": "ownRoom.test.ts", "test": "says whom a friend waits for, and gives the press back" },
+    { "what": "The host leaves in a private battle royale", "file": "ownRoom.test.ts", "test": "leaves the match to the others when the host goes" },
+    { "what": "The host leaves at the end of it, the others having pressed", "file": "ownRoom.test.ts", "test": "begins with everybody who pressed when the host goes" },
+    { "what": "The host goes to the lobby while friends drive on", "file": "ownRoom.test.ts", "test": "shows the host the lobby while a friend drives on" },
+    { "what": "Public: a friend goes to the lobby while the others search again", "file": "entry.test.ts", "test": "takes nobody along who chose the lobby" },
+    { "what": "Public: Play again pressed late, or taken back, or pressed again at once", "file": "entry.test.ts", "test": "keeps two friends in one search through a cancel" },
+    { "what": "A line drops in a battle royale, back within or after the limit, at seven moments of it", "file": "royaleSeats.test.ts", "test": "holds a dropped page's truck" },
+    { "what": "Everybody closes the page, or loads it anew", "file": "goodbye.test.ts", "test": "ends the lobby once every page in it closed" },
+    { "what": "No match can be had, or the way home is shut", "file": "quick.test.ts", "test": "gives the buttons back where the way back is refused" },
+    { "what": "A friend whose page still loads holds Start, and is taken along", "file": "loading.test.ts", "test": "takes a friend who loads along to a quick match" }
+]

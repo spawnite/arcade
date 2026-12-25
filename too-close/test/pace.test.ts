@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isDue } from "../src/views/beat";
 import { sharpness } from "../src/views/level";
-import { createLean, createPace, createSharp, type PaceMoment } from "../src/views/pace";
+import { createLean, createPace, createSharp, createSlow, type PaceMoment, type SlowMoment } from "../src/views/pace";
 
 //  The share of the finest level's card time each one takes, as measured
 //  beside the storm.
@@ -117,6 +117,124 @@ describe("a leaner round for a phone that fell behind", () => {
         round(lean, 60, 100);
         lean.step(33, false, true);
         expect(lean.isLean).toBe(false);
+    });
+});
+
+describe("a lower level for a computer that fell behind", () => {
+    type Slow = ReturnType<typeof createSlow>;
+    const storm: SlowMoment = { isStorm: true, isWait: false, isSeen: true, cap: null };
+    const board = { ...storm, isStorm: false };
+    const wait = { ...board, isWait: true };
+    /** `seconds` of pictures that take `tooks` in turn. */
+    const play = (slow: Slow, seconds: number, tooks: number | number[], moment: Partial<SlowMoment> = {}) => {
+        const all = [tooks].flat();
+        for (let now = 0, at = 0; now < seconds * 1000; at++) {
+            slow.step(all[at % all.length]!, { ...storm, ...moment });
+            now += all[at % all.length]!;
+        }
+    };
+
+    it("stays as it is through the storm and the board, and is lower in the wait before the next round", () => {
+        const slow = createSlow(2);
+        play(slow, 60, [16.7, 33.3]);
+        expect(slow.rung).toBe(2);
+        slow.step(30, board);
+        expect(slow.rung).toBe(2);
+        slow.step(30, wait);
+        expect(slow.rung).toBe(1);
+    });
+    it("is known for the next visit before the round is over, since most leave in one", () => {
+        const slow = createSlow(2);
+        play(slow, 12, 40);
+        expect(slow.held).toBe(2);
+        play(slow, 8, 40);
+        expect(slow.held).toBe(1);
+        expect(slow.rung).toBe(2);
+    });
+    it("goes one down a round, and never under the plainest", () => {
+        const slow = createSlow(2);
+        const seen = [];
+        for (let round = 0; round < 4; round++) {
+            play(slow, 60, 100);
+            slow.step(100, wait);
+            seen.push(slow.rung);
+        }
+        expect(seen).toEqual([1, 0, 0, 0]);
+    });
+    it.each([
+        ["60 a second", 2, 16.7],
+        ["120 a second", 2, 8.3],
+        ["a screen that turns 50 times", 2, 20],
+        ["a screen that turns 48 times", 2, 20.8],
+        ["an even 30, as a browser saving the battery gives", 2, 33.3],
+        ["45 a second on Low, where the next is the plainest", 1, 22.2],
+    ])("holds at %s", (_, rung, took) => {
+        const slow = createSlow(rung);
+        play(slow, 200, took);
+        slow.step(16, wait);
+        expect(slow.rung).toBe(rung);
+    });
+    it.each([
+        ["about 45 a second in the middle", 2, [16.7, 33.3, 16.7]],
+        ["30 a second that is not even", 1, [16.7, 50, 33.3]],
+        ["15 a second", 1, 66],
+    ])("goes down at %s", (_, rung, tooks) => {
+        const slow = createSlow(rung);
+        play(slow, 60, tooks);
+        slow.step(16, wait);
+        expect(slow.rung).toBe(rung - 1);
+    });
+    it.each([
+        ["an even 30", 1, 33.3],
+        ["a screen that turns 48 times", 2, 20.8],
+        ["60 a second", 2, 16.7],
+    ])("a hitch now and then is not lateness at %s", (_, rung, took) => {
+        const slow = createSlow(rung);
+        for (let spell = 0; spell < 20; spell++) {
+            play(slow, 4.6, took);
+            slow.step(200, storm);
+        }
+        expect(slow.held).toBe(rung);
+    });
+    it("a slow machine that also stops now and then is helped", () => {
+        const slow = createSlow(1);
+        for (let at = 0; at < 20; at++) {
+            play(slow, 4, 50);
+            slow.step(300, storm);
+        }
+        expect(slow.held).toBe(0);
+    });
+    it("a few slow seconds are not a slow round, nor are those of two rounds together", () => {
+        const slow = createSlow(2);
+        for (let round = 0; round < 3; round++) {
+            play(slow, 10, 40);
+            play(slow, 60, 16.7);
+            slow.step(16, wait);
+        }
+        expect(slow.rung).toBe(2);
+        expect(slow.held).toBe(2);
+    });
+    it("a slow storm in a round that was quick before it counts", () => {
+        const slow = createSlow(2);
+        play(slow, 150, 16.7);
+        play(slow, 20, 30);
+        slow.step(16, wait);
+        expect(slow.rung).toBe(1);
+    });
+    it("says nothing of a page looked away from, of long stops, or of the wait and the board", () => {
+        const slow = createSlow(2);
+        play(slow, 100, 100, { isSeen: false });
+        play(slow, 100, 400);
+        play(slow, 100, 60, board);
+        play(slow, 100, 60, wait);
+        expect(slow.held).toBe(2);
+    });
+    it("a limit the player set is not lateness, and falling behind it is", () => {
+        const slow = createSlow(2);
+        play(slow, 60, 41.7, { cap: 24 });
+        expect(slow.held).toBe(2);
+        play(slow, 60, 60, { cap: 24 });
+        expect(slow.held).toBe(1);
     });
 });
 

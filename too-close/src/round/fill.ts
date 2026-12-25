@@ -11,11 +11,16 @@ import {
     type World,
 } from "@spawnite/engine/core";
 import { mostPlayers } from "../room";
+import { mostInRoyale, royale } from "../royale/numbers";
+import { hasSaidGoodbye } from "./goodbye";
 import { rehearsal } from "./maker";
-import { findRound, Line, RoundPhase, RoundTrait, stormSeconds } from "./roundRecord";
+import { findRound, isFilling, isRoyale, Line, readStormEnd, RoundPhase, readRound } from "./roundRecord";
 
 /** With this many seconds left a storm takes nobody new. */
 export const stopsAt = 60;
+/** Seconds from the platform sending somebody to their page showing the road: whoever is asked for later comes too late
+ *  for a truck of the royale. */
+export const loadSeconds = 15;
 /** Seconds before it asks again after a refusal that may pass, or cancels again. */
 const restSeconds = 5;
 
@@ -27,7 +32,7 @@ export enum Fill {
 }
 
 /** What a quick match does about its free places now. */
-export function decideFill({ isRunning, left, free, isAsked, isResting, isCancelled }: {
+export function decideFill({ isRunning, left, free, isAsked, isResting, isCancelled, stops = stopsAt }: {
     /** A match of the queue, from the moment the platform waits for nobody else
      *  of it until its storm is over, with somebody in it. */
     isRunning: boolean;
@@ -40,8 +45,10 @@ export function decideFill({ isRunning, left, free, isAsked, isResting, isCancel
     isResting: boolean;
     /** A cancel went out just now: one the platform refuses leaves the ask. */
     isCancelled: boolean;
+    /** The seconds left from which it takes nobody new. */
+    stops?: number;
 }): Fill {
-    if (!isRunning || left <= stopsAt) return isAsked && !isCancelled ? Fill.Cancel : Fill.Wait;
+    if (!isRunning || left <= stops) return isAsked && !isCancelled ? Fill.Cancel : Fill.Wait;
     return isAsked || isResting || free < 1 ? Fill.Wait : Fill.Ask;
 }
 
@@ -75,16 +82,18 @@ export function fillStorm(step: AuthoritativeStep, people: number) {
     const now = readGameSeconds(step);
     for (const { record } of readEvents(step, BackfillRequestedEvent))
         if (record.reason !== null) restsUntil.set(step.world, now + readRest(record.reason, record.retryAfterSeconds));
-    const round = findRound(step.world)?.get(RoundTrait);
+    const round = readRound(findRound(step.world));
     //  Before the count nobody knows when the storm begins.
-    const startsAt = !round || round.line === Line.Waiting ? now : round.startedAt;
-    const left = Number(rehearsal["TAKE_STORM"] ?? stormSeconds) - (now - startsAt);
+    const startsAt = !round || round.line === Line.Waiting || isFilling(round) ? now : round.startedAt;
+    const left = Number(rehearsal["TAKE_STORM"] ?? readStormEnd(round)) - (now - startsAt);
     //  People alone hold a place: a computer driver gives way.
-    const free = mostPlayers - people;
+    const free = (isRoyale(round) ? mostInRoyale : mostPlayers) - people;
+    const stops = isRoyale(round) ? readStormEnd(round) - royale.takesUntil + loadSeconds : stopsAt;
     const next = decideFill({
-        isRunning: !!round && round.phase !== RoundPhase.Over && people > 0 && !!readMatch(step)?.assembled,
+        isRunning: !!round && round.phase !== RoundPhase.Over && people > 0 && !hasSaidGoodbye(step.world) && !!readMatch(step)?.assembled,
         left,
         free,
+        stops,
         isAsked: readBackfill(step) !== null,
         isResting: now < (restsUntil.get(step.world) ?? 0),
         isCancelled: now < (cancelsFrom.get(step.world) ?? 0),
@@ -93,6 +102,6 @@ export function fillStorm(step: AuthoritativeStep, people: number) {
         cancelAllBackfill(step);
         cancelsFrom.set(step.world, now + restSeconds);
     }
-    //  It runs out by itself as the last minute begins.
-    else if (next === Fill.Ask) requestBackfill(step, { seats: [{ count: free }], expiresInSeconds: Math.ceil(left - stopsAt) });
+    //  It runs out by itself as it stops taking people.
+    else if (next === Fill.Ask) requestBackfill(step, { seats: [{ count: free }], expiresInSeconds: Math.ceil(left - stops) });
 }

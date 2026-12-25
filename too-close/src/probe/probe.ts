@@ -4,7 +4,8 @@ import type { Object3D, WebGPURenderer } from "three/webgpu";
 import { CarMode } from "../car/drive";
 import { rounds } from "../round/rounds";
 import { RoundPhase } from "../round/roundRecord";
-import { readStorm } from "../storm/path";
+import { readStorms } from "../storm/path";
+import { storms } from "../views/storm/storms";
 import { shown } from "../views/scene";
 import { beat } from "../views/beat";
 import { drawing } from "../views/level";
@@ -12,7 +13,7 @@ import { stage, type Part } from "../views/stage";
 import { readHeight } from "../world/land";
 import "./probe.css";
 
-//  ?probe : one tap, about 75 seconds, no driving, and one screen to send back.
+//  ?probe : one tap, about 105 seconds, no driving, and one screen to send back.
 //  My truck and seven more circle the funnel at the ring, the dearest view in
 //  the game, while it is drawn as it ships, at other sizes, and with one part away at a time.
 
@@ -67,7 +68,7 @@ function timeCard() {
 const settles = 700;
 const reads = 4400;
 /** Milliseconds from the tap after which no other row is begun. */
-const enough = 82_000;
+const enough = 128_000;
 
 /** The ring's place in the pack of each car: how far round ahead of mine, and
  *  how much farther out. Mine is first. */
@@ -100,6 +101,28 @@ async function askCard() {
     isAsking = false;
 }
 
+/** Metres a second storm stands from the first, straight ahead of my truck, where the row has one. */
+let secondAt: number | undefined;
+/** The round's first storm, and another only where the row asks for it, whatever the room's own round has now. */
+function placeStorms() {
+    const { storms, news } = shown;
+    shown.on = 0;
+    const one = (shown.storm = readStorms(shown.plan, clock, storms)[0]!);
+    Object.assign((news.storms[0] ??= { x: 0, z: 0, age: 0, share: 1 }), { x: one.x, z: one.z, age: clock, share: 1 });
+    news.announced = news.joinedAge = null;
+    storms.length = news.storms.length = 1;
+    if (secondAt === undefined) return;
+    const other = { ...one, x: one.x - Math.sin(angle) * secondAt, z: one.z + Math.cos(angle) * secondAt };
+    storms.push(other);
+    news.storms.push({ x: other.x, z: other.z, age: 20, share: 1 });
+}
+function addStorm(away: number) {
+    secondAt = away;
+    return () => {
+        secondAt = undefined;
+    };
+}
+
 function place(from: World, by: unknown) {
     world = from;
     isDrawn = true;
@@ -115,7 +138,8 @@ function place(from: World, by: unknown) {
     lastAt = now;
     if (!isPlacing) return;
     //  A tool that takes stills holds the storm and the pack at one moment.
-    const { probeAt } = window as unknown as { probeAt?: [number, number] };
+    const { probeAt, probeSecond } = window as unknown as { probeAt?: [number, number]; probeSecond?: number };
+    if (probeAt) secondAt = probeSecond;
     const seconds = probeAt ? 0 : shown.delta;
     clock += seconds;
     angle += (pace / ring) * seconds;
@@ -123,7 +147,7 @@ function place(from: World, by: unknown) {
     shown.stormClock = clock;
     shown.phase = RoundPhase.Storm;
     shown.isLined = false;
-    readStorm(shown.seed, clock, shown.storm);
+    placeStorms();
     const mine = shown.mine;
     const cars = mine ? [mine, ...shown.cars.filter((car) => car !== mine)] : shown.cars;
     for (const [index, car] of cars.entries()) {
@@ -203,6 +227,15 @@ function drawLean() {
     return () => stage.setLean?.(false);
 }
 
+function drawTracks(isOn: boolean) {
+    stage.setTracks?.(isOn);
+    return () => stage.setTracks?.();
+}
+function drawSmooth(hasSky: boolean) {
+    stage.setSmooth?.({ hasEdges: true, hasSky });
+    return () => stage.setSmooth?.({ hasEdges: false, hasSky: false });
+}
+
 interface Row {
     name: string;
     /** Changes the picture and gives back the way to return it. */
@@ -214,13 +247,21 @@ interface Row {
 const rows: readonly Row[] = [
     { name: "The game now", take: holdPace, reads: 7000 },
     { name: "No limit of 30", take: () => () => undefined },
+    //  A second storm as the pack chooses, and as the two become one.
+    { name: "Two storms", take: () => addStorm(150) },
+    { name: "Two storms, meeting", take: () => addStorm(40) },
     { name: "540 lines", take: () => drawLines(540) },
     { name: "600 lines", take: () => drawLines(600) },
     { name: "756 lines", take: () => drawLines(756) },
     { name: "1080 lines", take: () => drawLines(1080) },
+    { name: "No tire tracks", take: () => drawTracks(false) },
+    { name: "Tire tracks", take: () => drawTracks(true) },
     { name: "Leaner round", take: drawLean, settles: 1600 },
-    { name: "No storm", take: () => takeParts("storm"), isPart: true, settles: 1200 },
-    { name: "No trucks", take: () => takeParts("cars"), isPart: true },
+    //  The engine builds its shaders anew for each of these.
+    { name: "Smooth edges", take: () => drawSmooth(false), settles: 4000 },
+    { name: "And a finer sky", take: () => drawSmooth(true), settles: 4000 },
+    { name: "No storm", take: () => takeParts("storm"), isPart: true, settles: 4000 },
+    { name: "No cars", take: () => takeParts("cars"), isPart: true },
     { name: "No dust", take: () => takeParts("bits"), isPart: true },
     { name: "No trees, farms", take: () => takeParts("props"), isPart: true },
     { name: "No grass", take: () => takeParts("grass"), isPart: true },
@@ -258,6 +299,7 @@ async function run() {
     document.addEventListener("visibilitychange", leave);
     const found: [Row, Reading | undefined][] = [];
     const { frameRateCap } = useSettings.getState();
+    stage.setSmooth?.({ hasEdges: false, hasSky: false });
     try {
         await send(sendCommand(world!, rounds.commands.drivers, { isOn: true }));
         await send(sendCommand(world!, rounds.commands.start, {}));
@@ -293,25 +335,28 @@ async function run() {
     beat.limit = 30;
     document.removeEventListener("visibilitychange", leave);
     isPlacing = false;
+    stage.setSmooth?.();
     sign.remove();
     const { system, chip } = await readDevice().catch(() => ({ system: "Unknown device", chip: "Unknown graphics" }));
     const line = ([{ name }, one]: [Row, Reading | undefined]) => `<tr><th>${name}</th>${[one?.pictures, one?.worst, one?.card, one?.page].map((value) => `<td>${tell(value ?? Number.NaN)}</td>`).join("")}</tr>`;
     const table = (title: string, isPart: boolean) => `<table><tr><th>${title}</th><td>Pictures a second</td><td>Longest wait</td><td>Graphics</td><td>Processor</td></tr>${found.filter(([row]) => !!row.isPart === isPart).map(line).join("")}</table>`;
     const game = found[0]?.[1];
-    const notes = [isLeft && "The page was left during the test. Run it again.", shown.cars.length < 8 && `Only ${shown.cars.length} trucks were there.`, !drawing.isBare && "This phone is not on Minimum."].filter(Boolean).join(" ");
+    const notes = [isLeft && "The page was left during the test. Run it again.", shown.cars.length < 8 && `Only ${shown.cars.length} cars were there.`, !drawing.isBare && "This phone is not on Minimum."].filter(Boolean).join(" ");
     say(`<div class="probe-page"><h1>${game ? `${tell(game.pictures)} pictures a second, longest wait ${tell(game.worst)}` : "The game itself was not timed"}</h1>
         <p>${plain(system)}<br>${plain(chip)}, ${game?.lines ?? "–"} lines, page ${window.innerWidth}×${window.innerHeight} at ${Number(window.devicePixelRatio.toFixed(2))}</p>
         ${notes ? `<p><b>${notes}</b></p>` : ""}
         <div class="probe-tables">${table("The whole picture", false)}${table("One thing left out", true)}</div>
-        <p>Waits and work in thousandths of a second: 33 is 30 pictures a second. <b>Take a screenshot of this page.</b></p></div>`);
+        <p>Waits and work in thousandths of a second: 33 is 30 pictures a second. <b>Take a screenshot of this page.</b></p><button>Close and play</button></div>`);
+    //  Settings, Video has the smoother picture on this link, to be seen by eye as well.
+    board.querySelector("button")!.addEventListener("click", () => board.remove());
     document.body.append(board);
     Object.assign(window, { probed: { took: Math.round(performance.now() - from), rows: found.map(([{ name }, one]) => ({ name, ...one })) } });
 }
 
 stage.place = place;
-say(`<div class="probe-page"><h1>Too Close, speed test</h1><p>It takes a minute and a quarter. Hold the phone as you play, tap once, then do not touch it.</p><button disabled>Getting ready</button></div>`);
+say(`<div class="probe-page"><h1>Too Close, speed test</h1><p>It takes about two minutes. Hold the phone as you play, tap once, then do not touch it.</p><button disabled>Getting ready</button></div>`);
 document.body.append(board);
-void until(() => world && stage.parts && shown.mine && useLoading.getState().shadersCompiled, 120_000).then(() => {
+void until(() => world && stage.parts && shown.mine && useLoading.getState().shadersCompiled && (storms.areReady || storms.hasFailed), 120_000).then(() => {
     const button = board.querySelector("button")!;
     button.disabled = false;
     button.textContent = "Start the test";

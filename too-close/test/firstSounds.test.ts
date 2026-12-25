@@ -5,8 +5,12 @@ const waiting: (() => void)[] = [];
 vi.mock("@spawnite/engine", async (load) => ({ ...(await load<object>()), runAfterLoadingScreen: (call: () => void) => (waiting.push(call), () => {}) }));
 const { openHorns } = await import("./webAudio");
 const { Mix } = await import("../src/views/sound/mix");
+const { storms } = await import("../src/views/storm/storms");
 
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    storms.mayCome = false;
+});
 
 it("asks for the horn, the wind and the count with the page, and for all the rest after the loading screen", () => {
     const { sound } = openHorns();
@@ -26,5 +30,11 @@ it("asks for the horn, the wind and the count with the page, and for all the res
     //  A boost's own come first of the rest.
     expect(kindsOf(asked).slice(0, 4).sort()).toEqual(["jet", "overrun", "sputter", "vent"]);
     const all = Object.keys(import.meta.glob("../src/assets/sounds/*.ogg")).map((path) => /([^/]+)\.ogg/.exec(path)![1]);
-    expect([...first, ...asked].map(({ name }) => name).sort()).toEqual(all.sort());
+    //  A second storm's own only once one may come.
+    const missing = () => all.filter((name) => ![...first, ...asked].some((each) => each.name === name));
+    mix.loadSecond();
+    expect([...new Set(missing().map((name) => name!.split("-")[0]))].sort()).toEqual(["confluence", "rift", "satellite", "touchdown"]);
+    storms.mayCome = true;
+    mix.loadSecond();
+    expect(missing()).toEqual([]);
 });

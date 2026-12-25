@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { truckSeconds, useWaitForStage } from "../src/views/load/waitForStage";
+import { useWaitForStage } from "../src/views/load/waitForStage";
 
 /** What holds the loading screen now, by its name, with its limit. */
 const holds = new Map<string, number | undefined>();
@@ -9,8 +9,8 @@ vi.mock("@spawnite/engine", () => ({
 }));
 
 const open = () => {
-    let resolve = () => {};
-    return { promise: new Promise<void>((done) => (resolve = done)), resolve: () => resolve() };
+    let [resolve, reject] = [() => {}, () => {}];
+    return { promise: new Promise<void>((done, fail) => ([resolve, reject] = [done, fail])), resolve: () => resolve(), reject: () => reject() };
 };
 let [land, trucks] = [open(), open()];
 function Stage() {
@@ -43,11 +43,15 @@ it("lets go of each as it is in", async () => {
     expect(holds.size).toBe(0);
 });
 
-it("waits for late trucks a few seconds after the land, and no longer", async () => {
-    await pass(20);
+it("shows nobody a road without trucks, however late they are", async () => {
     land.resolve();
-    await pass(truckSeconds - 1);
+    await pass(40);
     expect([...holds.keys()]).toEqual(["the trucks"]);
-    await pass(1.1);
+});
+
+it("lets go of trucks that fail", async () => {
+    land.resolve();
+    trucks.reject();
+    await pass(0);
     expect(holds.size).toBe(0);
 });

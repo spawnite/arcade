@@ -1,6 +1,7 @@
 import { HalfFloatType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from "three/webgpu";
 import { abs, atan, clamp, dot, exp, float, Fn, fwidth, length, log2, max, mix, normalize, positionWorld, pow, rtt, sign, smoothstep, sqrt, step, texture3D, uniform, uv, vec2, vec3 } from "three/tsl";
-import { readAxis, readRadius, skyBehind, stormUniforms } from "../storm/atmosphere";
+import { makeAxis, makeRadius, skyBehind, stormUniforms } from "../storm/atmosphere";
+import { scanSpot } from "../storm/scan";
 import { readStormNoise } from "../storm/noise";
 
 //  What paint, glass and chrome mirror: the whole round of the land and the
@@ -12,6 +13,8 @@ type Any = any;
 const wide = 1024;
 const tau = Math.PI * 2;
 const u = stormUniforms;
+/** The storm my truck is on. */
+const [readAxis, readRadius] = [/*@__PURE__*/ makeAxis(scanSpot), /*@__PURE__*/ makeRadius(scanSpot)];
 /** Seconds and pictures between two drawings of it, at the least: at full
  *  speed a tenth of a second moves the paint by under half a step in 255. */
 const rest = 0.095;
@@ -97,14 +100,14 @@ export const readMirror = (ray: Any, soft: Any) => {
     const seen = round.sample(at).level(max(least, (soft as Any).mul(7))).rgb as Any;
     //  The funnel's dark column, on the side that faces it.
     const level = length(ray.xz).max(0.03) as Any;
-    const toFoot = u.foot.xy.add(u.lean.mul(0.3)).sub(positionWorld.xz) as Any;
+    const toFoot = (scanSpot.foot as Any).xy.add((scanSpot.lean as Any).mul(0.3)).sub(positionWorld.xz) as Any;
     const along = dot(toFoot, ray.xz).div(level.mul(level)) as Any;
     const height = clamp(positionWorld.y.add(ray.y.mul(max(along, 0))), 0, 150) as Any;
     const toAxis = readAxis(height).sub(positionWorld.xz) as Any;
     const miss = abs(ray.x.mul(toAxis.y).sub(ray.z.mul(toAxis.x))).div(level) as Any;
     const reach = readRadius(height) as Any;
     const blur = (soft as Any).mul(length(toAxis)).mul(0.5).add(3.5) as Any;
-    const isIn = smoothstep(reach.add(blur), reach.sub(blur), miss).mul(step(0, along)).mul(smoothstep(-0.02, 0.01, ray.y)).mul(u.foot.z) as Any;
+    const isIn = smoothstep(reach.add(blur), reach.sub(blur), miss).mul(step(0, along)).mul(smoothstep(-0.02, 0.01, ray.y)).mul((scanSpot.foot as Any).z) as Any;
     const wall = mix(vec3(0.02, 0.027, 0.032), vec3(0.05, 0.036, 0.024), exp(height.div(-9))) as Any;
     const flash = vec3(0.62, 0.74, 1).mul(u.flash.z).mul(0.12).mul(smoothstep(0, 0.2, ray.y)) as Any;
     return mix(seen, wall, isIn).add(flash) as Any;

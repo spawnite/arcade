@@ -1,6 +1,7 @@
 // Entry point for tools/heldSound.mjs. Runs in an empty page with a private
 // copy of the scene, never alongside a game or its event listeners.
 import { PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { makeNews } from "../../storm/news";
 import { emit } from "../events";
 import { shown, type ShownCar } from "../scene";
 import { sight } from "../sight";
@@ -9,12 +10,14 @@ import { ChaseSound } from "./chaseSound";
 import { columns, type Picture } from "./heldSound";
 
 function restoreScene() {
+    const single = makeNews();
     const camera = new PerspectiveCamera();
     // Impacts follows each airborne car by object identity until touchdown.
     const cars = new Map<number, ShownCar>();
     return (picture: Picture) => {
         const { frame, clock, delta, phase, stormClock, storm, right, flash } = picture;
         Object.assign(shown, { frame, clock, delta, phase, stormClock });
+        shown.news = picture.news ?? single;
         [shown.storm.x, shown.storm.z] = storm;
         sight.camera = right ? camera : undefined;
         if (right) [camera.matrixWorld.elements[0], camera.matrixWorld.elements[2]] = right;

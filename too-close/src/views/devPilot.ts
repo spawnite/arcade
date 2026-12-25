@@ -12,7 +12,7 @@ function advise(set: Partial<Mind> & { rivalName?: string; isPeaceful?: boolean;
     const { mine } = shown;
     if (!mine) return undefined;
     const { rivalName, isPeaceful, isOnlyRival, ...rest } = set;
-    Object.assign(mind, rest);
+    Object.assign(mind, rest, { chases: shown.on });
     if (rivalName !== undefined)
         mind.rival =
             rivalName === "closest"
@@ -48,7 +48,7 @@ function advise(set: Partial<Mind> & { rivalName?: string; isPeaceful?: boolean;
         },
         mine.seat,
         seen,
-        shown.storm,
+        shown.storms,
         shown.leader,
         shown.phase === RoundPhase.Storm,
         shown.clock,

@@ -14,4 +14,8 @@ export const stage: {
     isSkyOff?: boolean;
     /** Draws the leaner round a slow phone gets, or the usual one. */
     setLean?: (isLean: boolean) => void;
+    /** Draws with smooth edges, and with the finer sky, whatever the player set, or with nothing said as the player set it. */
+    setSmooth?: (tried?: { hasEdges: boolean; hasSky: boolean }) => void;
+    /** Draws Minimum with the sheet of its trucks' tracks, or without, or with nothing said as it ships. */
+    setTracks?: (isOn?: boolean) => void;
 } = {};

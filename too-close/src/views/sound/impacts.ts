@@ -98,6 +98,22 @@ export class Impacts {
         }
     }
 
+    /** Into something on the land: a crunch where it stands, a clatter of boards where it goes. */
+    private hitLand(car: ShownCar, mine: ShownCar) {
+        const distance = car.isMine ? 0 : mine.position.distanceTo(car.position);
+        if (distance > 45 || (!car.isMine && car.wallSpeed < 3)) return;
+        const force = clamp(car.wallSpeed / 22);
+        const level = (0.2 + force * 0.62) * (1 / (1 + distance / 12));
+        const rate = 1.1 - 0.34 * force + Math.random() * 0.1;
+        const pan = car.isMine ? 0 : readSide(car);
+        const priority = car.isMine ? 4 : 2;
+        const at = this.mix.context.currentTime;
+        if (car.isWall || force > 0.22) this.mix.once("nose", { level, rate, pan, priority });
+        if (car.isWall && force > 0.2) this.mix.once("crumple", { level: level * 0.8, rate: rate * 0.92, pan, priority });
+        this.mix.once("clatter", { level: level * 0.7, rate: rate * 1.1, pan, priority: priority - 1, at: at + 0.02 + Math.random() * 0.04 });
+        if (car.isMine && force > 0.3) this.mix.duck(0.7 - force * 0.25, 0.24);
+    }
+
     private land(car: ShownCar, mine: ShownCar) {
         const { mix } = this;
         const { x, z } = car.rotation;
@@ -128,6 +144,7 @@ export class Impacts {
                 if (attacker) this.slam(car, attacker);
             }
             if (car.contactAge === 0) this.bump(car, mine);
+            if (car.wallAge === 0) this.hitLand(car, mine);
             // The storm has its own wheel-contact clock. For other jumps and
             // counter rolls, wait for the displayed body to settle too.
             if (car.mode === CarMode.Air) this.airborne.add(car);

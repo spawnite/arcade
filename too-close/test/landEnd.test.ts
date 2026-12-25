@@ -14,7 +14,7 @@ function drive(place: { x: number; z: number; yaw: number }, lasts: number, inpu
     let out = 0;
     for (let step = 0; step < lasts * 60; step++) {
         const clock = step * seconds;
-        stepCar(state, { ...restControls, ...input(state, clock) }, { now: 100 + clock, seed: 1, stormSeconds: -1, isHeld: false }, seconds);
+        stepCar(state, { ...restControls, ...input(state, clock) }, { now: 100 + clock, plan: { seed: 1, storms: [] }, stormSeconds: -1, isHeld: false }, seconds);
         fastest = Math.max(fastest, Math.hypot(state.velocity.x, state.velocity.z));
         const reach = Math.max(Math.abs(state.position.x), Math.abs(state.position.z));
         farthest = Math.max(farthest, reach);

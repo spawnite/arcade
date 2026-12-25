@@ -9,6 +9,18 @@
         "licence": "cc0",
         "credit": "Edited field recordings, all CC0 1.0. wind00.wav by lifexmitter https://freesound.org/people/lifexmitter/sounds/328630/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, Strong Wind by decembered https://freesound.org/people/decembered/sounds/509560/"
     },
+    "arrive.ogg": {
+        "name": "Lineup flash",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "arrive",
+            "thunder",
+            "sparks"
+        ],
+        "licence": "platform",
+        "credit": "Generated with OpenAI Sound in Codex, 2026-12-24. Stereo spark fountains with a short ignition and a spray of sparks. Edited in-house with FFmpeg and TypeScript using thunder-3.ogg from this game."
+    },
     "asphalt.ogg": {
         "name": "Asphalt",
         "category": "sounds",
@@ -138,6 +150,16 @@
         ],
         "licence": "platform",
         "credit": "Original instrument relay and countdown, rewards.ts, 2026-12-22. Edited field recordings, all CC0 1.0. Car Trunk, Open Close, Interior by Kinoton https://freesound.org/people/Kinoton/sounds/397685/, can_crush by loganzsound https://freesound.org/people/loganzsound/sounds/774232/"
+    },
+    "confluence.ogg": {
+        "name": "Storms join",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "storm"
+        ],
+        "licence": "cc0",
+        "credit": "Edited field recordings, all CC0 1.0. Lightning Thunder Crack by Infinita08 https://freesound.org/people/Infinita08/sounds/729539/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, At the Top of a Large Waterfall by ProductionNow https://freesound.org/people/ProductionNow/sounds/352902/, Distant Thunder 4 by Fission9 https://freesound.org/people/Fission9/sounds/581125/, Train Rumble and Rattle by ProductionNow https://freesound.org/people/ProductionNow/sounds/455045/, Gravel Stone Dirt Debris Falling Small 1 10 by Sheyvan https://freesound.org/people/Sheyvan/sounds/569743/, Thunder by Fission9 https://freesound.org/people/Fission9/sounds/465314/"
     },
     "count-1.ogg": {
         "name": "Count 1",
@@ -752,6 +774,40 @@
         "licence": "platform",
         "credit": "Original body panel resonance, panels.ts, 2026-12-22. Edited field recordings, all CC0 1.0. mrecord17_metal_scrape_edit.wav by Klerrp https://freesound.org/people/Klerrp/sounds/120940/, Car Trunk, Open Close, Interior by Kinoton https://freesound.org/people/Kinoton/sounds/397685/, CAR DOOR CLOSING FROM INSIDE.wav by metrostock99 https://freesound.org/people/metrostock99/sounds/345066/, Scrap metal dropping / crashing by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/587443/"
     },
+    "place.ogg": {
+        "name": "Fourth place on, and a name's hit",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "place",
+            "impact",
+            "guitar"
+        ],
+        "licence": "platform",
+        "credit": "Generated with OpenAI Sound in Codex, 2026-12-24. A muted electric guitar strum after a 0.19 s chassis hit. Edited in-house with FFmpeg and TypeScript using chassis-1.ogg and panel-1.ogg from this game."
+    },
+    "podium.ogg": {
+        "name": "Second or third place",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "place",
+            "podium",
+            "guitar"
+        ],
+        "licence": "platform",
+        "credit": "Generated with OpenAI Sound in Codex, 2026-12-24. A short, confident blues guitar answer over a live backbeat. Edited in-house with FFmpeg and TypeScript using chassis-1.ogg and panel-1.ogg from this game."
+    },
+    "rift.ogg": {
+        "name": "Storm warning",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "storm"
+        ],
+        "licence": "cc0",
+        "credit": "Edited field recordings, all CC0 1.0. Lightning Thunder Crack by Infinita08 https://freesound.org/people/Infinita08/sounds/729539/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, At the Top of a Large Waterfall by ProductionNow https://freesound.org/people/ProductionNow/sounds/352902/, Freight train 01.wav by PegasusCZ https://freesound.org/people/PegasusCZ/sounds/569291/"
+    },
     "rival-1.ogg": {
         "name": "Rival 1",
         "category": "sounds",
@@ -831,6 +887,16 @@
         ],
         "licence": "platform",
         "credit": "Original roof buckling, panels.ts, 2026-12-22. Edited field recordings, all CC0 1.0. Loud Bang Crashing Metal Chunk Dropped in Metal Dumpster by qubodup https://freesound.org/people/qubodup/sounds/859154/, mrecord17_metal_scrape_edit.wav by Klerrp https://freesound.org/people/Klerrp/sounds/120940/, Scrap metal dropping / crashing by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/587443/, Car Crash by squareal https://freesound.org/people/squareal/sounds/237375/, Metal Drag Short.mp3 by belanhud https://freesound.org/people/belanhud/sounds/543625/, Dropping sheet metal by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/587442/"
+    },
+    "satellite.ogg": {
+        "name": "Second funnel",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "storm"
+        ],
+        "licence": "cc0",
+        "credit": "Edited field recordings, all CC0 1.0. Wind howling and blowing in a field in Texas, close to Dumas. USA. by felix.blume https://freesound.org/people/felix.blume/sounds/216892/, Train Rumble and Rattle by ProductionNow https://freesound.org/people/ProductionNow/sounds/455045/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, At the Top of a Large Waterfall by ProductionNow https://freesound.org/people/ProductionNow/sounds/352902/"
     },
     "scrape.ogg": {
         "name": "Scrape",
@@ -1012,6 +1078,16 @@
         "licence": "platform",
         "credit": "Original V8 exhaust pulses, motors.ts and exhaust.ts, 2026-12-22. Edited field recordings, all CC0 1.0. Big Block V8 Rev 2.mp3 by Henaway https://freesound.org/people/Henaway/sounds/127981/, Big Block V8 Rev.mp3 by Henaway https://freesound.org/people/Henaway/sounds/127980/, Rough Idle-V-8HotRod-Startup-Idle-and Burnout-editedDR082.wav by Ears68 https://freesound.org/people/Ears68/sounds/213976/, Hot-Rod-V8-start-roughIdle-rev-DriveAway-xDR020.wav by Ears68 https://freesound.org/people/Ears68/sounds/146832/"
     },
+    "touchdown.ogg": {
+        "name": "Touchdown",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "storm"
+        ],
+        "licence": "cc0",
+        "credit": "Edited field recordings, all CC0 1.0. Thunder by Fission9 https://freesound.org/people/Fission9/sounds/465314/, Gravel Stone Dirt Debris Falling Small 1 10 by Sheyvan https://freesound.org/people/Sheyvan/sounds/569743/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, At the Top of a Large Waterfall by ProductionNow https://freesound.org/people/ProductionNow/sounds/352902/, Freight train 01.wav by PegasusCZ https://freesound.org/people/PegasusCZ/sounds/569291/"
+    },
     "vent-1.ogg": {
         "name": "Vent 1",
         "category": "sounds",
@@ -1051,6 +1127,18 @@
         ],
         "licence": "platform",
         "credit": "Original gust envelopes, weather.ts, 2026-12-22. Edited field recordings, all CC0 1.0. Train Rumble and Rattle by ProductionNow https://freesound.org/people/ProductionNow/sounds/455045/, At the Top of a Large Waterfall by ProductionNow https://freesound.org/people/ProductionNow/sounds/352902/, Heavy gusts of wind by SamsterBirdies https://freesound.org/people/SamsterBirdies/sounds/565140/, Strong Wind by decembered https://freesound.org/people/decembered/sounds/509560/, wind00.wav by lifexmitter https://freesound.org/people/lifexmitter/sounds/328630/, auto car driving on gravel ext deep bassy.flac by kyles https://freesound.org/people/kyles/sounds/637162/"
+    },
+    "win.ogg": {
+        "name": "First place",
+        "category": "sounds",
+        "tags": [
+            "tornado",
+            "win",
+            "guitar",
+            "drums"
+        ],
+        "licence": "platform",
+        "credit": "Generated with OpenAI Sound in Codex, 2026-12-24. Original desert blues rock victory cue with electric slide guitar and live drums. Softened the metallic percussion and made room for the live horn at the landing. Edited in-house with FFmpeg and TypeScript using a spark fountain generated with the same tool, plus thunder-3.ogg, chassis-1.ogg and land-2.ogg from this game. The truck supplies its own horn."
     },
     "wind-1.ogg": {
         "name": "Wind 1",

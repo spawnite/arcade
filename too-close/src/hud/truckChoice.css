@@ -1,65 +1,100 @@
-/* The own truck: beside the list, level with the player's own row and as wide
-   as the button under them. The body, then the paints. */
-.line-yard {
-    position: relative;
-}
+/* What the own truck is dressed with: one bar under it, the car between two arrows, the paint beside it and the
+   way into the shop. */
 .truck {
-    --gap: calc(var(--unit) * 0.46);
-    --tall: calc(var(--unit) * 3.8);
-    --swatch-tall: calc(var(--unit) * 2.6);
-    --ring: calc(var(--unit) * 0.26);
-    position: absolute;
-    top: calc(var(--unit) * 5.08);
-    left: calc(var(--unit) * 28.65);
+    --tall: max(2.75rem, calc(var(--unit) * 3.2));
+    --bar: rgb(12 15 17 / 82%);
+    position: relative;
+    width: max-content;
+    font-size: max(1.1rem, calc(var(--unit) * 1.45));
+}
+.is-touch .truck {
+    --tall: 2.75rem;
+    font-size: 1.1rem;
+}
+.truck-bar {
     display: grid;
-    gap: var(--gap);
-    width: calc(var(--unit) * 15.15);
-}
-.truck-body {
-    display: flex;
+    grid-template-columns: var(--tall) 6.6em var(--tall) auto auto;
+    grid-auto-rows: var(--tall);
     align-items: center;
-    justify-content: space-between;
-    height: var(--tall);
-    padding: 0 calc(var(--tall) * 0.14);
-    font-size: calc(var(--tall) * 0.52);
-    background: rgb(12 15 17 / 78%);
+    background: var(--bar);
 }
-.truck .truck-turn {
+.truck :is(.truck-turn, .truck-paint, .shop-way) {
     pointer-events: auto;
     display: grid;
     place-items: center;
-    width: calc(var(--tall) * 0.72);
-    height: calc(var(--tall) * 0.72);
+    width: 100%;
+    height: 100%;
     min-width: 0;
     min-height: 0;
     padding: 0;
     border: 0;
     border-radius: 0;
-    font-size: 1.1em;
-    color: #14110c;
-    background: #f3ead9;
+    font: inherit;
+    color: #f3ead9;
+    background: none;
     box-shadow: none;
     cursor: pointer;
 }
-.truck-arrow {
-    width: 0.42em;
-    height: 0.6em;
-    background: currentcolor;
-    clip-path: polygon(0 0, 100% 50%, 0 100%);
+.truck-name {
+    text-align: center;
+    white-space: nowrap;
 }
-.truck-arrow.is-back {
-    transform: scaleX(-1);
+.truck .truck-paint {
+    padding: 0 0.7em;
+    border-left: 2px solid rgb(243 234 217 / 20%);
+}
+.truck-paint > span:only-child {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+/* An edge and no fill: a lighter gray looked switched off, a full edge chosen, and only Play is filled. */
+.truck .shop-way {
+    padding: 0 0.85em;
+    box-shadow: inset 0 0 0 2px rgb(243 234 217 / 55%);
+}
+/* By finger the horn and the shop have a row of their own under it. */
+.is-touch .truck-bar {
+    grid-template-columns: var(--tall) 6.4em var(--tall) auto;
+}
+.is-touch .truck .truck-horn > * {
+    grid-column: 1 / 3;
+    border: 0;
+    border-top: 2px solid rgb(243 234 217 / 20%);
+}
+.is-touch .truck .shop-way {
+    grid-column: 3 / -1;
+    /* As far down as the horn's line sets its word. */
+    padding: 2px 0.6em 0;
+}
+.truck-says {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.truck-swatch {
+    flex: none;
+    width: 1.5em;
+    height: 1.5em;
 }
 .paints {
+    position: absolute;
+    bottom: calc(100% + 0.4rem);
+    left: 50%;
+    transform: translateX(-50%);
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: var(--gap);
+    grid-template-columns: repeat(6, var(--tall));
+    padding: 0.25rem;
+    background: var(--bar);
 }
 .paints .paint {
     pointer-events: auto;
     position: relative;
     width: 100%;
-    height: var(--swatch-tall);
+    height: var(--tall);
     min-width: 0;
     min-height: 0;
     padding: 0;
@@ -69,15 +104,16 @@
     box-shadow: none;
     cursor: pointer;
 }
+/* The square leaves room round itself: a ring there stands off from every paint, the white and the black too. */
 .paint-swatch {
+    --off: 6px;
     position: absolute;
-    inset: 0;
+    inset: var(--off);
     background: var(--swatch);
 }
 .paint.is-mine .paint-swatch {
-    box-shadow:
-        inset 0 0 0 var(--ring) #f3ead9,
-        inset 0 0 0 calc(var(--ring) * 1.75) #14110c;
+    outline: 3px solid #f3ead9;
+    outline-offset: 2px;
 }
 .paints .paint.is-taken {
     cursor: default;
@@ -97,109 +133,70 @@
         ),
         var(--swatch);
 }
-.truck :is(.paint, .truck-turn):focus-visible {
-    outline: calc(var(--unit) * 0.25) solid #fff;
-    outline-offset: calc(var(--unit) * 0.12);
+.truck button:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: -1px;
 }
 /* A finger leaves the look of a hover behind on what comes up under it. */
 @media (hover: hover) {
-    .truck .truck-turn:hover {
-        background: #fff;
+    .truck :is(.truck-turn, .truck-paint, .shop-way):hover {
+        color: #14110c;
+        background: #f3ead9;
     }
-    .paints .paint:not(.is-taken):hover {
-        filter: brightness(1.12);
-    }
-}
-/* Two columns of people take more of the width. A tall window has none to give. */
-@media (min-aspect-ratio: 1/1) {
-    .line:not(.is-touch) .line-crew.is-many + .truck {
-        left: calc(var(--unit) * 39.65);
-    }
-}
-@media (max-aspect-ratio: 1/1) {
-    .line:not(.is-touch) .line-crew.is-many {
-        width: calc(var(--unit) * 27);
+    .paint:not(.is-taken, .is-mine):hover .paint-swatch {
+        outline: 2px solid rgb(243 234 217 / 70%);
+        outline-offset: 2px;
     }
 }
 
-/* By finger both choices stand together: upright at the foot, where a thumb is. */
-.line.is-touch .line-yard {
-    position: static;
-    align-self: stretch;
-}
-.is-touch .truck {
-    --gap: 0.25rem;
-    --tall: 2.75rem;
-    --swatch-tall: 2.75rem;
-    --ring: 0.25rem;
-    top: auto;
-    left: calc(var(--unit) * 5 + var(--left));
-    right: calc(var(--unit) * 5 + var(--right));
-    bottom: calc(0.5rem + var(--under));
-    width: auto;
-}
-.is-touch .truck-body {
-    padding: 0;
-    font-size: 1.15rem;
-}
-.is-touch .truck .truck-turn {
-    width: 3.5rem;
-    height: 100%;
-}
-/* On its side in the corner beside the name: the truck stands free below it. */
-@media (min-aspect-ratio: 1/1) {
-    .line.is-touch .truck {
-        top: calc(0.6rem + var(--top));
-        left: auto;
-        right: calc(1rem + var(--right));
-        height: max-content;
-        width: 17.75rem;
-    }
-}
-
-/* Why the paint is another than the one chosen last, on the ground the name stands on: under the paints, and over the
-   truck's name where the block stands at a phone's foot. */
+/* Why the paint is another than the one chosen last. It stands over the bar, so the bar keeps its place. */
 .paints-say {
+    position: absolute;
+    bottom: calc(100% + 0.4rem);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
     margin: 0;
-    padding: calc(var(--unit) * 0.4) calc(var(--unit) * 0.6);
-    font-size: calc(var(--unit) * 1.35);
+    padding: 0.5em 0.7em;
+    font-size: 0.85em;
     font-weight: 700;
     line-height: 1.2;
-    background: rgb(12 15 17 / 78%);
+    background: var(--bar);
 }
 .paints-say span {
-    white-space: nowrap;
+    display: block;
 }
-.is-touch .paints-say {
-    position: absolute;
-    top: calc(100% + var(--gap));
-    left: 0;
-    right: 0;
-    padding: 0.2rem 0.4rem;
-    font-size: 0.95rem;
-    line-height: 1.15rem;
-    white-space: nowrap;
+.truck:has(.paints) .paints-say {
+    display: none;
 }
+/* It only listens. A finger that moves as it holds is not a scroll. */
+.truck-horn {
+    display: contents;
+}
+.truck .truck-horn > * {
+    touch-action: none;
+    padding: 0 0.7em;
+    border-left: 2px solid rgb(243 234 217 / 20%);
+}
+/* The paints open downward, so the truck they are tried on stays in sight. By finger they lie over the row under them, and
+   upright over the mode as well, down to Play. */
+.truck .paints {
+    top: calc(100% + 0.4rem);
+    bottom: auto;
+}
+.is-touch .truck .paints {
+    top: var(--tall);
+    z-index: 1;
+    gap: 0.15rem;
+    padding: 0.3rem;
+    background: rgb(12 15 17);
+}
+.lob-truck:has(.paints) {
+    z-index: 1;
+}
+/* Down to Play, or half a line of the mode looks out under them. */
 @media (max-aspect-ratio: 1/1) {
-    .is-touch .paints-say {
-        top: auto;
-        bottom: calc(100% + var(--gap));
-    }
-    .line.is-touch:has(.paints-say) {
-        --foot: calc(11.05rem + var(--under));
-    }
-}
-/* Never on a button: the smallest phones have no room for it beside a full lobby, and lower windows have none at all. */
-@media (max-aspect-ratio: 1/1) and (max-height: 600px) {
-    .line.is-touch:has(.is-many) {
-        --foot: calc(9.25rem + var(--under));
-    }
-    .line.is-touch:has(.is-many) .paints-say {
-        display: none;
-    }
-}
-@media (max-aspect-ratio: 1/1) and (max-height: 552.98px) {
-    .line.is-touch .paints-say {
-        display: none;
+    .is-touch .truck .paints {
+        padding-bottom: 1.2rem;
     }
 }

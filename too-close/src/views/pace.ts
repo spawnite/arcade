@@ -190,3 +190,63 @@ export function createLean(isLean: boolean) {
         },
     };
 }
+
+/** Milliseconds a picture may take on a computer, by rung, before a lower one is worth its looks:
+ *  under 46 a second in the middle, under 38 on Low, whose next is the plainest. */
+const slack = [Infinity, 26, 21.4, 21.4] as const;
+/** Milliseconds of a storm timed together, and how many of these must be late in one round. */
+const spell = 5000;
+const spells = 3;
+/** The share of a spell's pictures, the slowest, that are hitches and not its pace. */
+const hitches = 0.05;
+/** What a browser that saves the battery, or a screen of 30 turns, gives: even, and no fault of the picture's. */
+const isHeldTo30 = (mean: number, quick: number) => Math.abs(mean - 1000 / 30) < 1 && quick < 0.05;
+
+/** What one picture of a computer is judged by. */
+export interface SlowMoment {
+    /** Whether the storm runs, and whether everybody waits for the next one. */
+    isStorm: boolean;
+    isWait: boolean;
+    isSeen: boolean;
+    /** Pictures a second the player set as the most, or null. */
+    cap: number | null;
+}
+
+/** The rung a computer draws at: one lower after a round whose pictures came late, from the wait before
+ *  the next one on. It needs no clock of the card's, which many do not have.
+ *  ponytail: it never goes up again by itself, the player's own setting does. Try a rung higher after a week if players ask. */
+export function createSlow(start: number) {
+    let rung = start;
+    let held = start;
+    let sum = 0;
+    let late = 0;
+    const tooks: number[] = [];
+    const restart = () => {
+        sum = tooks.length = 0;
+    };
+    return {
+        get rung() {
+            return rung;
+        },
+        /** The rung for the next visit. It is known in the round itself: many leave before its end. */
+        get held() {
+            return held;
+        },
+        step(took: number, { isStorm, isWait, isSeen, cap }: SlowMoment) {
+            if (isWait) rung = held;
+            if (!isStorm) late = 0;
+            if (!isStorm || !isSeen) return restart();
+            //  Stuck on something else is not the picture's doing.
+            if (took > 250) return;
+            sum += took;
+            tooks.push(took);
+            if (sum < spell) return;
+            const told = tooks.sort((a, b) => a - b).slice(0, Math.ceil(tooks.length * (1 - hitches)));
+            const mean = told.reduce((all, each) => all + each, 0) / told.length;
+            const most = Math.max(slack[rung] ?? Infinity, cap ? 1250 / cap : 0);
+            if (mean > most && !isHeldTo30(mean, told.filter((each) => each < 25).length / told.length)) late++;
+            restart();
+            if (late >= spells) held = Math.max(0, rung - 1);
+        },
+    };
+}

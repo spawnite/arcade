@@ -1,10 +1,15 @@
 # Too Close
 
-Everyone chases the same tornado. The closer you are, the faster you score, and the closest car scores most. Get too close and the storm throws you. So does a rival who slams you in.
+32 trucks, four tornadoes. Drive close to yours to stay in.
 
-Quick play puts you straight into a storm that is already running, if one has a minute or more left. Computer drivers fill a storm to eight cars and give up their places as people join, up to twelve people.
+- **Battle royale:** eight trucks start at each tornado. After each of the first two rounds, half of the trucks are out and the tornadoes merge in pairs, until eight trucks chase one tornado in the final. The closer you are, the faster you score.
+- **Chase:** up to 12 trucks and one tornado. The closest truck scores most.
 
-Friends share one room, and a private match can start without computer drivers. It plays on computers, tablets and phones.
+In both, get too close and the tornado throws you. So does a rival who slams you in.
+
+Computer drivers fill the empty trucks. Friends share one room, and can play either mode as a private match. It plays on computers, tablets and phones.
+
+The shop sells whole trucks as looks. A look changes nothing in a round.
 
 ## Run it
 
@@ -15,7 +20,7 @@ npm install
 npm run dev
 ```
 
-Open the address it prints. A second browser tab is a second car in the same storm.
+Open the address it prints. A second browser tab is a second truck in the same room.
 
 ## Publish your own
 
@@ -36,7 +41,7 @@ It prints a link your friends can open. The game is unlisted until you put it on
 - **Shift:** boost, and break free of the storm
 - **H:** horn
 
-On a touch screen the car drives by itself: steer with your left thumb and press the buttons on the right.
+On a touch screen the truck drives by itself: steer with your left thumb and press the buttons on the right.
 
 ## How the tornado is drawn
 
@@ -61,25 +66,25 @@ To read the code, start with these files:
 | The ground ring | [`src/views/storm/ring.ts`](src/views/storm/ring.ts), read by [`src/views/land/landView.ts`](src/views/land/landView.ts) |
 | The steps and sizes for each graphics level | [`src/views/level.ts`](src/views/level.ts) |
 
-## Performance
-
-A full round with eight cars runs at about 58 FPS on Medium at 1920 x 1080 on a GeForce RTX 2070, measured on version 6 with WebGL 2 in headless Chromium. The whole game is about a 14 MB download, and a round starts in under a tenth of a second once you press Start.
-
 ## Where things are
 
 - `src/car/`: how a car drives, slams and is thrown
 - `src/storm/`: the storm's path
 - `src/round/`: who is closest and what each second pays
+- `src/royale/`: the battle royale, with every number of it in `src/royale/numbers.ts`
+- `src/shop/` and `src/products.ts`: what the shop sells
 - `src/bots/`: the computer drivers
 - `src/world/`: the land, its fields and what stands on it
 - `src/views/`: everything you see, with the storm in `src/views/storm/`
 - `test/`: `npm run test` runs them all
 
-The car models are shaped by the Python scripts in `src/views/car/model/`, which need Python with NumPy.
+The trucks are shaped by the Python scripts in `src/views/car/model/`, which need Python with NumPy. Those that import `bpy` run in Blender. Comments that name a file under `tools/` mean our own scripts, which are not in this copy.
 
 ## What is open and what is not
 
 - **The game's code** is open, under the MIT No Attribution License in [LICENSE](LICENSE). Take any part of it, the tornado included.
 - **The engine is not open source.** The game runs on Spawnite's engine, `@spawnite/engine`, a published npm package with [its own license](https://spawnite.com/license/1.0). It is free to use, and it draws with three.js.
 - **A public copy goes through Spawnite.** You can run and change your copy on your own machine. To make it a public game, you publish it on Spawnite, as [Publish your own](#publish-your-own) says.
-- **The art and the sounds** keep their own licenses. The nearest `catalog.json` has a row for each: made for this game, free on Spawnite, or CC0 from Poly Haven and Freesound.
+- **The art and the sounds** keep their own licenses. The nearest `catalog.json` has a row for each: made for this game, free on Spawnite, or CC0 from Poly Haven and Freesound. Four sounds of the end of a match were generated with an AI tool and then edited, as their rows say. These have no row, and all were made for this game:
+  - The shop's pictures in `public/shop/`, the two mode pictures in `src/assets/modes/` and `store/capture.jpg` are pictures of the game itself.
+  - What stands on a roof, `src/views/car/model/gear-*.bin`, is shaped by `gear.py` in the same folder.

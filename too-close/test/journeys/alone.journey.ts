@@ -1,0 +1,51 @@
+import { arrive, go, journey, Mode, must, mustPress, open, putOut, toBoard, together, untilStorm, wearOwn } from "./kit";
+
+journey("Alone, battle royale", "Play finds a match with 31 computer drivers; out of it, Play again gives the next one, and Lobby the own lobby", async ({ step, saw }) => {
+    const { lobby, move, asked } = await open(["Ada"]);
+    await together(lobby, ["Ada"], { trucks: 1, ways: { Ada: "may press Play" } });
+    step("Play");
+    await mustPress(lobby, "Ada", "royale");
+    await mustPress(lobby, "Ada", "search");
+    await lobby.play(0.5);
+    const first = await move(lobby, "royale");
+    await untilStorm(first);
+    await together(first, ["Ada"], { trucks: 32, mode: Mode.Royale, ways: { Ada: "drives" } });
+    wearOwn(first, ["Ada"]);
+    saw("drives with 31 computer drivers in the picked truck");
+    step("Play again, once out");
+    await putOut(first, "Ada");
+    await together(first, ["Ada"], { ways: { Ada: "may press Play again or Lobby" } });
+    await go(first, "Ada", "again");
+    const second = await move(first, "royale");
+    await untilStorm(second);
+    await together(second, ["Ada"], { trucks: 32, ways: { Ada: "drives" } });
+    wearOwn(second, ["Ada"]);
+    saw("Play again: a new match of 32");
+    step("Lobby, from the board");
+    await toBoard(second);
+    await go(second, "Ada", "lobby");
+    await arrive(second, lobby, ["Ada"]);
+    await together(lobby, ["Ada"], { trucks: 1, mode: Mode.Royale, ways: { Ada: "may press Play" } });
+    wearOwn(lobby, ["Ada"]);
+    must(asked.join("; ") === "royale: Ada; royale: Ada", `the queue was asked ${asked.join("; ")}`);
+    saw("Lobby: the own lobby, may press Play");
+});
+
+journey("Alone, quick chase", "Play finds a chase with 7 computer drivers; its board leads back to the lobby by itself", async ({ step, saw }) => {
+    const { lobby, move } = await open(["Ada"]);
+    step("Play");
+    await mustPress(lobby, "Ada", "chase");
+    await mustPress(lobby, "Ada", "search");
+    await lobby.play(0.5);
+    const match = await move(lobby, "quick");
+    await untilStorm(match);
+    await together(match, ["Ada"], { trucks: 8, mode: Mode.Chase, ways: { Ada: "drives" } });
+    wearOwn(match, ["Ada"]);
+    saw("drives with 7 computer drivers");
+    step("the board, with nothing pressed");
+    await toBoard(match);
+    await together(match, ["Ada"], { ways: { Ada: "may press Play again or Lobby" } });
+    await arrive(match, lobby, ["Ada"], 15);
+    await together(lobby, ["Ada"], { trucks: 1, mode: Mode.Chase, ways: { Ada: "may press Play" } });
+    saw("back in the lobby after the board, may press Play");
+});

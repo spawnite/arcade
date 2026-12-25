@@ -30,3 +30,8 @@ export function readLightPoint(open: number, turn = 0, tip = 0, foot: readonly [
         z: foot[2] - Math.cos(turn) * Math.cos(tip) * reach,
     };
 }
+/** The stuff code of ice cream, on a top and on the body it ran down. */
+export const iceCode = 19;
+/** The stuff code of a lit window on a sold truck, and how it burns over its own color. */
+export const litCode = 20;
+export const litGlow = 1.9;

@@ -7,7 +7,7 @@ export const readHornPitch = (paint: number) => 0.82 + ((paint * 5) % 12) * 0.03
 
 //  In the recordings' own seconds. A tap is the start and the end, whose fades
 //  add up to one short honk; a held horn has the loop between them.
-const joinsAt = 0.26;
+export const joinsAt = 0.26;
 const fades = 0.024;
 const loop = { from: 0.16, to: 2.08, turns: 131 };
 /** More than this many at once is one rough buzz. */

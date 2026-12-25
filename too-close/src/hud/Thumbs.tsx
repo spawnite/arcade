@@ -3,10 +3,11 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { CarTrait } from "../car/car";
 import { CarMode, slam } from "../car/drive";
 import { driving } from "../car/inputs";
-import { findRound, RoundPhase, RoundTrait } from "../round/roundRecord";
+import { findRound, RoundPhase, readRound } from "../round/roundRecord";
 import { readSlamSide } from "../views/duel";
 import { shown } from "../views/scene";
 import { readPedal, tapInput, useHold } from "./byFinger";
+import { keepSteered, readSteered } from "./keptSteer";
 import "./thumbs.css";
 
 const { boost, drift, horn, slamLeft, slamRight, steer, throttle } = driving.inputs;
@@ -23,7 +24,7 @@ const readSlamLeft = (world: World) => {
     const at = readMine(world)?.slamAt ?? -1;
     return at < 0 ? 0 : Math.max(0, Math.ceil((at + slam.cooldown - readGameSeconds(world)) * 10) / 10);
 };
-const readIsReady = (world: World) => findRound(world)?.get(RoundTrait)?.phase === RoundPhase.Ready;
+const readIsReady = (world: World) => readRound(findRound(world))?.phase === RoundPhase.Ready;
 
 /** Whether the truck may drive by itself. Whoever saw the count drives off
  *  with the others. Whoever comes into a running storm is placed beside it at
@@ -67,9 +68,11 @@ function Buttons() {
 }
 
 /** The left thumb's stick, and the truck that drives by itself. */
-function Stick() {
+function Stick({ isEnding }: { isEnding: boolean }) {
     const isUnderWay = useIsUnderWay();
     const [pedal, setPedal] = useState(1);
+    //  The truck drives off by itself, so whoever never steered on this phone is told what the stick is for.
+    const [isNew, setNew] = useState(() => !readSteered());
     useEffect(() => setInput(throttle, isUnderWay ? pedal : 0), [isUnderWay, pedal]);
     useEffect(
         () => () => {
@@ -81,19 +84,23 @@ function Stick() {
     const onSteer = useCallback((push: { x: number; y: number }) => {
         setInput(steer, push.x);
         setPedal(readPedal(push));
+        if (Math.hypot(push.x, push.y) < 0.3) return;
+        keepSteered();
+        setNew(false);
     }, []);
-    return <Joystick label="Steer" className="thumb-stick" onSteer={onSteer} />;
+    return <Joystick label="Steer" className={`thumb-stick${isEnding ? " is-ending" : isNew ? " is-new" : ""}`} onSteer={onSteer} />;
 }
 
 /** A phone's controls: the stick at the left thumb, and boost, slide, slam and
- *  the horn round the right one. On the start line there are none. */
-export function Thumbs({ isTouch, isDriving }: { isTouch: boolean; isDriving: boolean }) {
+ *  the horn round the right one. On the start line there are none. After the match's last second the thumbs still drive,
+ *  and nothing of it is seen: the picture is my place's then. */
+export function Thumbs({ isTouch, isDriving, isEnding }: { isTouch: boolean; isDriving: boolean; isEnding: boolean }) {
     return (
         <>
-            <TouchControls buttons={{ layout: TouchButtonLayout.Arc, primary: boost, className: "thumb-arc", hidden: !isDriving || !isTouch }} />
+            <TouchControls buttons={{ layout: TouchButtonLayout.Arc, primary: boost, className: `thumb-arc${isEnding ? " is-ending" : ""}`, hidden: !isDriving || !isTouch }} />
             {isTouch && isDriving ? (
                 <>
-                    <Stick />
+                    <Stick isEnding={isEnding} />
                     <Buttons />
                 </>
             ) : null}

@@ -38,7 +38,8 @@ import {
 } from "three/tsl";
 import { readAir, readPlainAir } from "../air";
 import { plainNodes } from "../plainly";
-import { stormUniforms } from "../storm/atmosphere";
+import { readBefore } from "../storm/behind";
+import { readPull } from "../storm/near";
 import { readStormNoise } from "../storm/noise";
 import { makeFresh, often } from "./send";
 
@@ -103,9 +104,7 @@ function makePool(most: number, isSpark: boolean): Pool {
     const start = born.xyz;
     //  The funnel takes hold of what floats: round and in, more the longer
     //  it hangs.
-    const toFoot = vec2(stormUniforms.foot.x, stormUniforms.foot.y).sub(start.xz) as any;
-    const far = max(length(toFoot), 1);
-    const inward = toFoot.div(far) as any;
+    const { inward, far } = readPull(start.xz);
     const pull = clamp(float(46).div(far), 0, 1.3).mul(isSpark ? 0.3 : 1);
     const wind = vec3(
         inward.y.mul(0.9).add(inward.x.mul(0.35)),
@@ -135,7 +134,7 @@ function makePool(most: number, isSpark: boolean): Pool {
             .add(side.mul(corner.x.mul(size).mul(0.032)));
         material.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(select(isAlive, place, vec3(0, -9999, 0)) as any, 1)));
         //  Next to the lens a spark would be a bar over the picture.
-        const fade = varying(pow(share.oneMinus(), 1.5).mul(smoothstep(2.5, 7, length(fromEye)))) as any;
+        const fade = varying(pow(share.oneMinus(), 1.5).mul(smoothstep(2.5, 7, length(fromEye))).mul(readBefore(middle))) as any;
         const edge = smoothstep(0.5, 0.1, uv().x.sub(0.5).abs()).mul(smoothstep(0.5, 0.2, uv().y.sub(0.5).abs()));
         material.colorNode = (varying(drawn.xyz) as any).mul(fade).mul(edge);
         material.opacityNode = float(1);
@@ -163,7 +162,7 @@ function makePool(most: number, isSpark: boolean): Pool {
         const opened = float(1).sub(
             smoothstep(8.5, 4, length(fromEye.sub(toBlow.mul(nearBlow)))).mul(smoothstep(1.3, 1, nearBlow)).mul(blowInSight.w),
         );
-        const alpha = varying(packed.mul(smoothstep(0, 0.08, share)).mul(pow(share.oneMinus(), 1.4)).mul(smoothstep(2, 11, length(fromEye))).mul(clearing).mul(opened)) as any;
+        const alpha = varying(packed.mul(smoothstep(0, 0.08, share)).mul(pow(share.oneMinus(), 1.4)).mul(smoothstep(2, 11, length(fromEye))).mul(clearing).mul(opened).mul(readBefore(middle))) as any;
         const placeSeen = varying(middle) as any;
         //  Lit from the low sun's side and dark under.
         const sunSide = clamp(across.y.mul(0.9).add(0.55).add(shape.sub(0.5).mul(0.8)), 0, 1);

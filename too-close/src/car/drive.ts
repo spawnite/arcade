@@ -1,5 +1,7 @@
 import { Vector3 } from "three";
-import { readStorm, makeStormMoment } from "../storm/path";
+import { fire, readBurn, type Trail } from "../royale/fire";
+import { findNearest, joined, makeStormMoment, readStorm, readStorms, type StormMoment, type StormPlan } from "../storm/path";
+import { clearOfHeavies } from "../world/solids";
 import { isOnRoad, landEdge, readHeight } from "../world/land";
 
 //  One tick of a car. Pure: the room and the driver's own page run it on the
@@ -39,6 +41,8 @@ export const car = {
     rideHeight: 0,
     boostSeconds: 2.6,
     boostRefillSeconds: 7,
+    /** The least of a tank that a press fires on. */
+    boostLeast: 0.1,
 } as const;
 
 /** Metres from the funnel's middle where it takes a car. */
@@ -54,7 +58,8 @@ export const slam = {
     /** Seconds into the lunge before it can land: the last answer's room. */
     closing: 0.14,
     speed: 15,
-    cooldown: 2.4,
+    /** Seconds from one press to the next that counts, for people and computer drivers alike. */
+    cooldown: 3.6,
     /** Metres a lunge reaches: along the car, and out from its side. */
     along: 3.4,
     across: 3.7,
@@ -108,6 +113,8 @@ export interface CarState {
     modeAt: number;
     boost: number;
     isBoosting: boolean;
+    /** The key is still down since the tank ran dry, or since a press on too little: it fires again on a new press. */
+    isBoostSpent: boolean;
     isDrifting: boolean;
     /** Seconds of looseness left. */
     loose: number;
@@ -119,7 +126,8 @@ export interface CarState {
     /** The last shove taken: when, and by which seat. */
     shovedAt: number;
     shovedBy: number;
-    /** The funnel's hold: its angle and radius as it took the car. */
+    /** The funnel's hold: which storm's, and its angle and radius as it took the car. */
+    liftStorm: number;
     liftAngle: number;
     liftRadius: number;
     /** Radians the body tumbles by in all after the fling, and its seconds. */
@@ -129,6 +137,8 @@ export interface CarState {
     rolls: number;
     /** Seconds it has leaned on another car. */
     leans: number;
+    /** Seconds a wall has held it with the gas on. */
+    held: number;
     /** The game second of this state, so a page can draw it on. */
     at: number;
 }
@@ -144,6 +154,7 @@ export function makeCarState(x: number, z: number, yaw: number): CarState {
         modeAt: -10,
         boost: 1,
         isBoosting: false,
+        isBoostSpent: false,
         isDrifting: false,
         loose: 0,
         slamAt: -1,
@@ -151,12 +162,14 @@ export function makeCarState(x: number, z: number, yaw: number): CarState {
         slamLanded: false,
         shovedAt: -10,
         shovedBy: -1,
+        liftStorm: 0,
         liftAngle: 0,
         liftRadius: 0,
         tumbleTurns: 0,
         flightSeconds: 1,
         rolls: 0,
         leans: 0,
+        held: 0,
         at: 0,
     };
 }
@@ -164,14 +177,18 @@ export function makeCarState(x: number, z: number, yaw: number): CarState {
 export interface DriveWorld {
     /** The game's second. */
     now: number;
-    seed: number;
+    plan: StormPlan;
     /** The storm's clock, or -1 where none blows. */
     stormSeconds: number;
     /** Whether cars are held still. */
     isHeld: boolean;
+    /** The ground that burns behind the last storm of a royale. */
+    trail?: Trail;
 }
 
 const storm = makeStormMoment();
+const storms: StormMoment[] = [];
+let stormsOf: DriveWorld | undefined;
 const forward = new Vector3();
 const right = new Vector3();
 
@@ -187,19 +204,19 @@ export const liftSeconds = 1.9;
 /** Seconds held before a driver may let go. */
 export const letGoSeconds = 0.7;
 
-/** Metres from the storm's middle that a thrown car comes down, at the least:
+/** Metres from every storm's middle that a thrown car comes down, at the least:
  *  time to turn round before the wind has it again. */
 const landsAt = 50;
 
 /** Where a lifted car hangs `held` seconds after it was taken. */
 export function placeLifted(
-    state: Pick<CarState, "liftAngle" | "liftRadius">,
+    state: Pick<CarState, "liftStorm" | "liftAngle" | "liftRadius">,
     held: number,
-    seed: number,
+    plan: StormPlan,
     stormSeconds: number,
     into: Vector3,
 ) {
-    readStorm(seed, stormSeconds, storm);
+    readStorm(plan, state.liftStorm, stormSeconds, storm);
     const share = clamp(held / liftSeconds, 0, 1);
     //  A third of the way round in all: more, and the land spins behind it.
     const angle = state.liftAngle + 1.05 * held + 0.06 * held * held;
@@ -245,7 +262,11 @@ export function stepCar(
     const { now } = world;
     state.at = now;
     const isStormy = world.stormSeconds >= 0;
-    if (isStormy) readStorm(world.seed, world.stormSeconds, storm);
+    //  All trucks of a step drive in one world, whose storms are read once.
+    if (isStormy && stormsOf !== world) {
+        stormsOf = world;
+        readStorms(world.plan, world.stormSeconds, storms);
+    }
     if (state.mode === CarMode.Lifted) {
         stepLifted(state, input, world, seconds);
         return;
@@ -254,7 +275,7 @@ export function stepCar(
     const isGrounded = state.mode === CarMode.Ground;
     //  Shoved by the line, it finds no grip again until the storm has it or
     //  the slide is over.
-    const isSliding = now - state.shovedAt < slam.slides && Math.hypot(position.x - storm.x, position.z - storm.z) < slam.slidesNear;
+    const isSliding = isStormy && now - state.shovedAt < slam.slides && storms.some(({ isUp, x, z }) => isUp && Math.hypot(position.x - x, position.z - z) < slam.slidesNear);
     if (!isSliding) state.loose = Math.max(0, state.loose - seconds);
     forward.set(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
     right.set(-forward.z, 0, forward.x);
@@ -286,7 +307,8 @@ export function stepCar(
     let side = velocity.x * right.x + velocity.z * right.z;
     const isPaved = isOnRoad(position.x, position.z);
     const throttle = world.isHeld ? 0 : input.throttle;
-    const canBoost = !world.isHeld && input.boost && state.boost > 0.01;
+    state.isBoostSpent = input.boost && (state.isBoostSpent || state.boost <= (state.isBoosting ? 0.01 : car.boostLeast));
+    const canBoost = !world.isHeld && input.boost && !state.isBoostSpent;
     state.isBoosting = canBoost;
     state.boost = clamp(
         state.boost +
@@ -302,11 +324,14 @@ export function stepCar(
     state.steer = approach(state.steer, input.steer, seconds * (state.steer * (input.steer - state.steer) < 0 ? 10 : 4.5));
 
     if (isGrounded) {
-        const top = canBoost
-            ? car.boostTopSpeed
-            : isPaved
-              ? car.roadTopSpeed
-              : car.topSpeed;
+        const isBurning = !!world.trail && readBurn(world.trail, position.x, position.z) >= 0;
+        const top = isBurning
+            ? fire.topSpeed
+            : canBoost
+              ? car.boostTopSpeed
+              : isPaved
+                ? car.roadTopSpeed
+                : car.topSpeed;
         const wanted = canBoost ? 1 : throttle;
         if (wanted > 0) {
             //  Past a stop in one go: held at nought, the wind pulls it back for good.
@@ -320,12 +345,13 @@ export function stepCar(
                             (canBoost ? car.boostPush : 0)) *
                             seconds,
                 );
-            } else speed = approach(speed, top, 7 * seconds);
+            } else speed = approach(speed, top, (isBurning ? fire.slows : 7) * seconds);
         } else if (wanted < 0) {
             if (speed > 0.5) speed = Math.max(0, speed - car.brake * seconds);
             else
                 speed = Math.max(-car.reverseSpeed, speed - car.push * seconds);
-        } else speed = approach(speed, 0, car.coast * seconds);
+            //  Off the gas it burns as well, or letting go would be the way through.
+        } else speed = approach(speed, 0, (isBurning && speed > top ? fire.slows : car.coast) * seconds);
 
         //  The handbrake: the tail lets go at once, the nose comes round, and
         //  the tires burn off speed for as long as it is held.
@@ -383,8 +409,10 @@ export function stepCar(
         forward.z * speed + right.z * side,
     );
 
-    //  The wind: in and round, harder with every metre.
-    if (isStormy && !world.isHeld) {
+    //  The wind: in and round, harder with every metre, of every storm that is up.
+    for (const [index, storm] of storms.entries()) {
+        if (!isStormy || world.isHeld) break;
+        if (!storm.isUp) continue;
         const dx = storm.x - position.x;
         const dz = storm.z - position.z;
         const distance = Math.sqrt(dx * dx + dz * dz) || 1;
@@ -395,7 +423,7 @@ export function stepCar(
         );
         //  A car knocked loose has no tires to hold it back.
         const hold = state.loose > 0 && now - state.shovedAt < slam.slides ? (distance < slam.slidesNear ? 3.2 : 2) : 1;
-        const pull = near * near * (isGrounded ? 7 * hold : 5) * seconds;
+        const pull = near * near * (isGrounded ? 7 * hold : 5) * (storm.isJoined ? joined.pull : 1) * seconds;
         const nx = dx / distance;
         const nz = dz / distance;
         velocity.x += (nx * 0.8 - nz * -0.75) * pull;
@@ -403,6 +431,7 @@ export function stepCar(
         if (distance < liftRadius && position.y - readHeight(position.x, position.z) < 12) {
             state.mode = CarMode.Lifted;
             state.modeAt = now;
+            state.liftStorm = index;
             state.liftAngle = Math.atan2(-dz, -dx);
             state.liftRadius = distance;
             state.slamAt = -1;
@@ -445,8 +474,9 @@ export function stepCar(
                 state.loose = slam.shoveLoose;
             }
             if (state.tumbleTurns !== 0) {
-                //  Down on the wheels, and round to face the storm again.
-                if (isStormy) {
+                //  Down on the wheels, and round to face the nearest storm.
+                const storm = storms[findNearest(storms, position.x, position.z)];
+                if (isStormy && storm) {
                     const awayX = storm.x + storm.vx * 1.5 - position.x;
                     const awayZ = storm.z + storm.vz * 1.5 - position.z;
                     const far = Math.sqrt(awayX * awayX + awayZ * awayZ) || 1;
@@ -463,43 +493,17 @@ export function stepCar(
     }
 }
 
-function stepLifted(
-    state: CarState,
-    input: Controls,
-    world: DriveWorld,
-    seconds: number,
-) {
-    const held = world.now - state.modeAt;
-    before.copy(state.position);
-    placeLifted(
-        state,
-        held,
-        world.seed,
-        Math.max(0, world.stormSeconds),
-        state.position,
-    );
-    state.velocity.subVectors(state.position, before).divideScalar(seconds);
-    state.yaw = Math.atan2(-state.velocity.x, -state.velocity.z);
-    state.boost = 1;
-    const isLetGo =
-        held > letGoSeconds &&
-        (input.boost || input.drift || input.slamLeft || input.slamRight);
-    if (held < liftSeconds && !isLetGo && world.stormSeconds >= 0) return;
-    //  Flung out along its own way, and down clear of where the storm will be.
-    state.velocity.y = 9;
-    const height = Math.max(
-        1,
-        state.position.y - readHeight(state.position.x, state.position.z),
-    );
-    state.flightSeconds =
-        (9 + Math.sqrt(81 + 2 * car.gravity * height)) / car.gravity;
-    readStorm(world.seed, Math.max(0, world.stormSeconds), storm);
+/** Flings a car out along its own way, and down clear of where the storms will be. */
+function aimThrow(state: CarState, world: DriveWorld) {
+    readStorm(world.plan, state.liftStorm, Math.max(0, world.stormSeconds), storm);
     const ownX = state.velocity.x - storm.vx;
     const ownZ = state.velocity.z - storm.vz;
     const flat = Math.sqrt(ownX * ownX + ownZ * ownZ) || 1;
     const downX = state.position.x + (storm.vx * 0.9 + (ownX / flat) * 15) * state.flightSeconds;
     const downZ = state.position.z + (storm.vz * 0.9 + (ownZ / flat) * 15) * state.flightSeconds;
-    readStorm(world.seed, Math.max(0, world.stormSeconds) + state.flightSeconds, storm);
+    readStorms(world.plan, Math.max(0, world.stormSeconds) + state.flightSeconds, storms);
+    stormsOf = undefined;
+    readStorm(world.plan, state.liftStorm, Math.max(0, world.stormSeconds) + state.flightSeconds, storm);
     let offX = downX - storm.x;
     let offZ = downZ - storm.z;
     //  Not in its way either: beside it, on the side it was thrown to.
@@ -511,8 +515,56 @@ function stepLifted(
     }
     const off = Math.sqrt(offX * offX + offZ * offZ) || 1;
     const far = Math.max(landsAt, off);
-    state.velocity.x = (storm.x + (offX / off) * far - state.position.x) / state.flightSeconds;
-    state.velocity.z = (storm.z + (offZ / off) * far - state.position.z) / state.flightSeconds;
+    let landX = storm.x + (offX / off) * far;
+    let landZ = storm.z + (offZ / off) * far;
+    //  With another storm there, round the side of its own until it is clear of both.
+    for (let turn = 1; turn < 12 && storms.some((other, index) => index !== state.liftStorm && other.isUp && Math.hypot(landX - other.x, landZ - other.z) < landsAt - 1); turn++) {
+        const angle = Math.atan2(offZ, offX) + (turn % 2 ? 1 : -1) * Math.ceil(turn / 2) * (Math.PI / 6);
+        landX = storm.x + Math.cos(angle) * far;
+        landZ = storm.z + Math.sin(angle) * far;
+    }
+    const land = clearOfHeavies({ x: landX, z: landZ }, 4);
+    state.velocity.x = (land.x - state.position.x) / state.flightSeconds;
+    state.velocity.z = (land.z - state.position.z) / state.flightSeconds;
+}
+
+function stepLifted(
+    state: CarState,
+    input: Controls,
+    world: DriveWorld,
+    seconds: number,
+) {
+    const held = world.now - state.modeAt;
+    //  Its storm can leave the list: then it flies on from where it is.
+    const isLost = !world.plan.storms[state.liftStorm];
+    if (isLost) state.liftStorm = 0;
+    else {
+        before.copy(state.position);
+        placeLifted(
+            state,
+            held,
+            world.plan,
+            Math.max(0, world.stormSeconds),
+            state.position,
+        );
+        state.velocity.subVectors(state.position, before).divideScalar(seconds);
+    }
+    state.yaw = Math.atan2(-state.velocity.x, -state.velocity.z);
+    state.boost = 1;
+    state.isBoostSpent &&= input.boost;
+    const isLetGo =
+        isLost ||
+        (held > letGoSeconds &&
+            (input.boost || input.drift || input.slamLeft || input.slamRight));
+    if (held < liftSeconds && !isLetGo && world.stormSeconds >= 0) return;
+    state.velocity.y = 9;
+    const height = Math.max(
+        1,
+        state.position.y - readHeight(state.position.x, state.position.z),
+    );
+    state.flightSeconds =
+        (9 + Math.sqrt(81 + 2 * car.gravity * height)) / car.gravity;
+    if (!isLost) aimThrow(state, world);
     state.tumbleTurns = 1;
     state.mode = CarMode.Air;
     state.modeAt = world.now;

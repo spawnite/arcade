@@ -1,21 +1,23 @@
 import { isSeen, sight } from "../sight";
 import { often, sendPart } from "../effects/send";
 import { BufferGeometry, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedBufferGeometry, LineBasicNodeMaterial, LineSegments, Mesh, type MeshStandardNodeMaterial, type PerspectiveCamera } from "three/webgpu";
-import { stormSeconds } from "../../round/roundRecord";
 import { CarMode } from "../../car/drive";
 import { readHeight } from "../../world/land";
-import { PropKind, props, readBreakTimes, Tree, visitProps } from "../../world/props";
+import { PropKind, props, Tree, visitProps } from "../../world/props";
+import { isHeavyAt, readCost, readNear, readTimes, solids } from "../../world/solids";
+import { halfLong } from "../../car/bodies";
+import { readWall, wayOut } from "../../car/walls";
 import { withAir } from "../air";
 import { particleClock, puff, spark } from "../effects/particles";
 import { ChaseEvent, emit } from "../events";
-import { shown } from "../scene";
-import { stormUniforms } from "../storm/atmosphere";
+import { shown, type ShownCar } from "../scene";
+import { readStormBy } from "../storm/near";
 import { strikeArc } from "../storm/lightning";
 import type { createDebris } from "./debris";
 import { buildBale, propShapes } from "./farm";
-import { makePropMaterial, mineAt, Stand } from "./propMaterial";
+import { makePropMaterial, mineAt, opening, packBlow, rammedShare, Stand } from "./propMaterial";
 import { isInSight, lookFrom } from "./seen";
-import { noteFoot } from "./flight";
+import { noteFeet } from "./flight";
 import { growTree, Shape, shapeOf } from "./trees";
 
 //  Everything that stands on the land, drawn a kind at a time, and what
@@ -36,7 +38,6 @@ const goSeconds: Partial<Record<PropKind, number>> = {
     [PropKind.Bale]: 0.9,
     [PropKind.Pole]: 0.1,
 };
-const isTall = (kind: PropKind) => kind !== PropKind.Tree && kind !== PropKind.Pole && kind !== PropKind.Fence && kind !== PropKind.Bale && kind !== PropKind.Tank && kind !== PropKind.Wash;
 /** Metres to which a tree is grown whole. */
 const treeReach = 125;
 /** Metres to which a fence is drawn, and a building throws its shade. */
@@ -65,6 +66,30 @@ function readPartings(shape: BufferGeometry): Float32Array[] {
     const all = [...found.values()].sort((a, b) => (a[3] ?? 0) - (b[3] ?? 0));
     const every = Math.max(1, all.length / partingMost);
     return Array.from({ length: Math.min(all.length, partingMost) }, (_, index) => all[Math.floor(index * every)] ?? new Float32Array(4));
+}
+
+/** A truck that goes through a thing: its speed, and where its nose met it, from the thing's middle: metres along its
+ *  own way, and across it. */
+interface Rammed {
+    vx: number;
+    vz: number;
+    along: number;
+    aside: number;
+}
+type ShownList = NonNullable<typeof shown.gone>;
+/** A truck met something on the land: how hard, by the speed it cost, metres a second, and which way, from the truck. */
+function knockCar(car: ShownCar, speed: number, x: number, z: number, isWall: boolean) {
+    if (car.wallAge < 0.12 && car.wallSpeed > speed) return;
+    Object.assign(car, { wallAge: 0, wallSpeed: speed, wallX: x, wallZ: z, isWall });
+}
+const stillAir = { vx: 0, vz: 0 };
+const place = { x: 0, z: 0, yaw: 0 };
+/** Seconds after the touch that a part at a place, from the thing's middle, lets go: as the shader has it. */
+function readOpening({ vx, vz, along, aside }: Rammed, x: number, high: number, z: number) {
+    const pace = Math.hypot(vx, vz) || 1;
+    const ahead = (x * vx + z * vz) / pace - along - opening.ahead;
+    const beside = Math.abs((z * vx - x * vz) / pace - aside) - opening.wide;
+    return Math.min(opening.most, Math.max(0, ahead) / pace + Math.max(0, beside) * opening.perAside + Math.max(0, high - opening.high) * opening.perHigh);
 }
 
 const any = (spread: number) => (Math.random() - 0.5) * 2 * spread;
@@ -170,9 +195,15 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
     const isGone = new Uint8Array(props.length);
     let breakTimes: Float64Array = new Float64Array(props.length).fill(Infinity);
     let order: number[] = [];
+    let stormCount = 0;
+    let isTold = false;
     let next = 0;
     let seed = -1;
     let clock = -1;
+    /** Which round's list of broken things is drawn, and how far it was read. */
+    let drawnKey = -1;
+    let read = -1;
+    let list: ShownList | undefined;
 
     //  Wires between the poles that still stand.
     const poles = props.map((prop, index) => ({ prop, index })).filter(({ prop }) => prop.kind === PropKind.Pole);
@@ -248,7 +279,7 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
     let view = Infinity;
     /** Metres to which a herd is drawn whole. */
     const readReach = ({ far, reach }: { far?: Crowd; reach: number }) => (far || reach === Infinity ? reach * whole : Math.min(reach, view * 0.3));
-    const planted = { x: Infinity, y: 0, z: 0, ax: 0, ay: 0, az: 0, fov: 0 };
+    const planted = { x: Infinity, y: 0, z: 0, ax: 0, ay: 0, az: 0, fov: 0, aside: 0 };
     /** The next herd to plant, or their number when all stand. */
     let planting = herds.length;
     /** How far the camera has left the view the land was last planted for:
@@ -259,7 +290,9 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const turned = (e[8] ?? 0) * planted.ax + (e[9] ?? 0) * planted.ay + (e[10] ?? 0) * planted.az;
         const gone = Math.hypot(x - planted.x, y - planted.y, z - planted.z);
         const zoomed = Math.abs(camera.fov - planted.fov);
-        if (gone > 12 || turned < 0.996 || zoomed > 6) return 2;
+        //  Millimetres that the lens stands aside: a picture shifted beside a menu shows other land.
+        const shifted = Math.abs(camera.filmOffset - planted.aside);
+        if (gone > 12 || turned < 0.996 || zoomed > 6 || shifted > 3) return 2;
         return gone > 5 || turned < 0.9988 || zoomed > 2 ? 1 : 0;
     }
     /** Sorts what the camera could see into near and far, a share of it each
@@ -268,7 +301,7 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const { x, y, z } = camera.position;
         if (planting >= herds.length || isWhole) {
             const e = camera.matrixWorld.elements;
-            Object.assign(planted, { x, y, z, ax: e[8] ?? 0, ay: e[9] ?? 0, az: e[10] ?? 0, fov: camera.fov });
+            Object.assign(planted, { x, y, z, ax: e[8] ?? 0, ay: e[9] ?? 0, az: e[10] ?? 0, fov: camera.fov, aside: camera.filmOffset });
             planting = 0;
         }
         lookFrom(camera);
@@ -287,14 +320,15 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                 const pz = stands[index * 4 + 2] ?? 0;
                 const dx = Math.abs(px - x);
                 const dz = Math.abs(pz - z);
-                const isNear = dx < reach && dz < reach;
+                const age = particleClock.value - (blows[index * 4] ?? never);
+                //  What lies of a broken thing is its near shape's: the plainer one has other pieces.
+                const isNear = (dx < reach && dz < reach) || (age > -1 && hasFar.has(props[index]!.kind) && dx < reach * 2 && dz < reach * 2);
                 slots[index] = -1;
                 if ((!isNear && !far) || dx > view || dz > view) continue;
                 //  Room for the turn until the next planting, for the long
                 //  shade of a thing beside the picture, and for its pieces.
-                const age = particleClock.value - (blows[index * 4] ?? never);
                 const isFlying = age > -1 && age < 16;
-                const spare = 18 + (dx + dz) * 0.09 + (isNear ? shade : 0);
+                const spare = 18 + (dx + dz) * 0.09 + (isNear ? shade : 0) + (age > -1 ? 40 : 0);
                 if (!isFlying && !isInSight(px, py + 8, pz, spare)) continue;
                 isNearNow[index] = isNear ? 1 : 0;
                 if (isNear) write(near, nearCount++, index);
@@ -311,14 +345,18 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const eye = sight.camera?.position;
         if (!herd || !eye) return;
         const slot = slots[index] ?? -1;
-        if (slot >= 0) {
+        const reach = readReach(herd) * (hasFar.has(props[index]!.kind) ? 2 : 1);
+        const isNear = Math.abs((stands[index * 4] ?? 0) - eye.x) < reach && Math.abs((stands[index * 4 + 2] ?? 0) - eye.z) < reach;
+        if (slot >= 0 && isNear && !isNearNow[index] && herd.far && hasFar.has(props[index]!.kind)) {
+            //  Its plainer shape has not the pieces that will lie there: that one goes, and the near one breaks.
+            herd.far.own.array[slot * 4] = 0;
+            sendPart(herd.far.own, slot * 4, 4);
+        } else if (slot >= 0) {
             const { broke } = isNearNow[index] || !herd.far ? herd.near : herd.far;
             for (let part = 0; part < 4; part++) broke.array[slot * 4 + part] = blows[index * 4 + part] ?? 0;
             sendPart(broke, slot * 4, 4);
             return;
         }
-        const reach = readReach(herd);
-        const isNear = Math.abs((stands[index * 4] ?? 0) - eye.x) < reach && Math.abs((stands[index * 4 + 2] ?? 0) - eye.z) < reach;
         const crowd = isNear ? herd.near : herd.far;
         if (!crowd) return;
         const count = crowd.mesh.visible ? crowd.geometry.instanceCount : 0;
@@ -332,8 +370,9 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const prop = props[index];
         const eye = sight.camera?.position;
         if (!prop || !eye) return [0, 0];
-        const toX = stormUniforms.foot.value.x - eye.x;
-        const toZ = stormUniforms.foot.value.y - eye.z;
+        const storm = readStormBy(prop.x, prop.z);
+        const toX = storm.x - eye.x;
+        const toZ = storm.z - eye.z;
         const far = Math.hypot(toX, toZ) || 1;
         const along = ((prop.x - eye.x) * toX + (prop.z - eye.z) * toZ) / far;
         const aside = ((prop.x - eye.x) * -toZ + (prop.z - eye.z) * toX) / far;
@@ -341,37 +380,43 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const by = (aside < 0 ? -30 : 30) * (1 - Math.abs(aside) / 20);
         return [(-toZ / far) * by, (toX / far) * by];
     }
-    function breakAt(index: number, when: number, vx: number, vz: number, isTaken: boolean) {
-        const [sideX, sideZ] = isTaken ? clearOfStorm(index) : [0, 0];
-        blows.set([when, vx + sideX, vz + sideZ, isTaken ? 1 : 0], index * 4);
+    function breakAt(index: number, when: number, vx: number, vz: number, by: Rammed | undefined) {
+        const [sideX, sideZ] = by ? [0, 0] : clearOfStorm(index);
+        blows.set([when, vx + sideX, vz + sideZ, by ? packBlow(by.along, by.aside) : 1], index * 4);
         tellBroken(index);
+    }
+    /** When each prop goes, by every storm the round has by now. */
+    function readOrder() {
+        stormCount = shown.plan.storms.length;
+        breakTimes = readTimes(shown.plan, shown.ends);
+        order = [...breakTimes.keys()].filter((index) => breakTimes[index] !== Infinity).sort((a, b) => (breakTimes[a] ?? 0) - (breakTimes[b] ?? 0));
+        next = 0;
     }
     function restore(newSeed: number) {
         seed = newSeed;
         isGone.fill(0);
         for (let index = 0; index < props.length; index++) blows.set([never, 0, 0, 0], index * 4);
         planted.x = Infinity;
-        breakTimes = readBreakTimes(seed, stormSeconds);
-        order = [...breakTimes.keys()].filter((index) => breakTimes[index] !== Infinity).sort((a, b) => (breakTimes[a] ?? 0) - (breakTimes[b] ?? 0));
-        next = 0;
+        readOrder();
         debris.clear();
         owed.length = 0;
         stringWires();
     }
 
-    /** Takes a prop apart where it stands: by the funnel, or by a car that
-     *  goes through at `vx`, `vz`. */
-    function burst(index: number, isTaken: boolean, vx: number, vz: number, isQuiet: boolean) {
+    /** Takes a prop apart where it stands: by the funnel, or by a truck that goes through it. */
+    function burst(index: number, by: Rammed | undefined, isQuiet: boolean) {
         const prop = props[index];
         if (!prop || isGone[index]) return;
         isGone[index] = 1;
-        breakAt(index, isQuiet ? particleClock.value - 60 : particleClock.value, vx * 0.55, vz * 0.55, isTaken);
+        const isTaken = !by;
+        const { vx, vz } = by ?? stillAir;
+        breakAt(index, isQuiet ? particleClock.value - 60 : particleClock.value, vx * rammedShare, vz * rammedShare, by);
         if (prop.kind === PropKind.Pole) stringWires();
         if (isQuiet) return;
         const { x, y, z, size } = prop;
         const c = Math.cos(prop.yaw);
         const s = Math.sin(prop.yaw);
-        const push = isTaken ? 7 : 0.55;
+        const push = isTaken ? 7 : 0.8;
         const throwAt = (lx: number, ly: number, lz: number, w: number, h: number, l: number, tint: readonly [number, number, number], delay = 0) => {
             const px = (lx * c + lz * s) * size;
             const pz = (-lx * s + lz * c) * size;
@@ -382,7 +427,7 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                 isTaken ? (px / out) * push + any(4) : vx * push * (0.5 + Math.random() * 0.7) + any(4),
                 isTaken ? 5 + Math.random() * 9 : 4 + Math.random() * 5,
                 isTaken ? (pz / out) * push + any(4) : vz * push * (0.5 + Math.random() * 0.7) + any(4),
-                w, h, l, tint[0] * shade, tint[1] * shade, tint[2] * shade, isTaken, delay, ly * size,
+                w, h, l, tint[0] * shade, tint[1] * shade, tint[2] * shade, isTaken, delay, ly * size, !!by,
             );
         };
         const tin = [0.17, 0.176, 0.18] as const;
@@ -402,15 +447,18 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         const comeApart = (tints: readonly (readonly [number, number, number])[], wide: number, long: number, dust = 1) => {
             const seconds = goSeconds[prop.kind] ?? 1;
             //  The way the wind goes round there, or the car went.
-            const toX = stormUniforms.foot.value.x - x;
-            const toZ = stormUniforms.foot.value.y - z;
+            const storm = readStormBy(x, z);
+            const toX = storm.x - x;
+            const toZ = storm.z - z;
             const far = Math.hypot(toX, toZ) || 1;
-            const [windX, windZ] = isTaken ? [(toZ / far) * 11 + (toX / far) * 3, (-toX / far) * 11 + (toZ / far) * 3] : [vx * 0.35, vz * 0.35];
+            const [windX, windZ] = isTaken ? [(toZ / far) * 11 + (toX / far) * 3, (-toX / far) * 11 + (toZ / far) * 3] : [vx * 0.9, vz * 0.9];
+            //  Dust hangs where a truck went through, and its boards do not.
+            const haze = by ? 0.27 : 0.7;
             for (const [lx = 0, ly = 0, lz = 0, order = 0] of partings.get(prop.kind) ?? []) {
                 const px = x + (lx * c + lz * s) * size;
                 const py = y + ly * size;
                 const pz = z + (-lx * s + lz * c) * size;
-                const delay = order * seconds;
+                const delay = by ? readOpening(by, px - x, py - y, pz - z) : order * seconds;
                 for (let each = 0; each < 9 * bits; each++) {
                     const tint = tints[Math.floor(Math.random() * tints.length)] ?? wood;
                     const shade = 0.7 + Math.random() * 0.6;
@@ -419,13 +467,13 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                         px + any(0.7), py + any(0.6), pz + any(0.7),
                         windX * (0.4 + Math.random() * 0.8) + any(5), 1 + Math.random() * 7, windZ * (0.4 + Math.random() * 0.8) + any(5),
                         0.03 + Math.random() ** 2 * 0.09, 0.016 + Math.random() * 0.02, 0.28 + Math.random() ** 2 * 1.2,
-                        tint[0] * shade, tint[1] * shade, tint[2] * shade, isUp, delay + Math.random() * 0.12, Math.max(0, py - y),
+                        tint[0] * shade, tint[1] * shade, tint[2] * shade, isUp, delay + Math.random() * (by ? 0.05 : 0.12), Math.max(0, py - y), !!by,
                     );
                 }
                 owed.push({
                     at: particleClock.value + delay,
                     blow: () => {
-                        for (let each = 0; each < 3 * bits; each++) puff(px + any(1.2), py + any(0.8), pz + any(1.2), windX * 0.7 + any(5), 0.5 + Math.random() * 3.5, windZ * 0.7 + any(5), 1.3 + Math.random() * 1.5, 2.2 + Math.random() * 2.2, 0.36 * dust, 0.36, 1.45);
+                        for (let each = 0; each < 3 * bits; each++) puff(px + any(1.2), py + any(0.8), pz + any(1.2), windX * haze + any(5), 0.5 + Math.random() * 3.5, windZ * haze + any(5), 1.3 + Math.random() * 1.5, 2.2 + Math.random() * 2.2, 0.36 * dust, 0.36, 1.45);
                     },
                 });
             }
@@ -436,11 +484,40 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                         for (let each = 0; each < 12 * bits; each++) {
                             const angle = Math.random() * Math.PI * 2;
                             const [ox, oz] = [Math.cos(angle), Math.sin(angle)];
-                            puff(x + ox * wide * 0.8, y + 0.5 + Math.random() * 1.4, z + oz * long * 0.8, ox * 9 + windX * 0.3, 0.4 + Math.random() * 1.6, oz * 9 + windZ * 0.3, 2.4 + Math.random() * 2, 4.4 + Math.random() * 2.4, 0.34 * dust, 0.26, 1.25);
+                            puff(x + ox * wide * 0.8, y + 0.5 + Math.random() * 1.4, z + oz * long * 0.8, ox * 9 + windX * haze * 0.4, 0.4 + Math.random() * 1.6, oz * 9 + windZ * haze * 0.4, 2.4 + Math.random() * 2, 4.4 + Math.random() * 2.4, 0.34 * dust, 0.26, 1.25);
                         }
                     },
                 });
             owed.sort((a, b) => a.at - b.at);
+        };
+        /** What the nose goes into: big pieces out to both sides and up, two over the hood, and one burst of dust. */
+        const ramThrough = (tints: readonly (readonly [number, number, number])[], count: number, wide: number, thick: number, long: number, light: number) => {
+            if (!by) return;
+            const pace = Math.hypot(vx, vz) || 1;
+            const wayX = vx / pace;
+            const wayZ = vz / pace;
+            const noseX = x + wayX * by.along - wayZ * by.aside;
+            const noseZ = z + wayZ * by.along + wayX * by.aside;
+            for (let each = 0; each < count; each++) {
+                const isOver = each < 2;
+                const side = each % 2 ? 1 : -1;
+                const off = side * (isOver ? 0.3 : 0.5 + Math.random() * 1.2);
+                const out = side * (isOver ? 0.8 : 4 + Math.random() * 8);
+                const on = pace * (isOver ? 0.62 : 0.6 + Math.random() * 0.6);
+                const high = isOver ? 1.5 : 0.5 + Math.random() * 2.2;
+                const tint = tints[each % tints.length] ?? wood;
+                const shade = 0.8 + Math.random() * 0.4;
+                debris.tear(
+                    noseX - wayZ * off + wayX * 0.4, y + high, noseZ + wayX * off + wayZ * 0.4,
+                    wayX * on - wayZ * out, isOver ? 7.5 : 4 + Math.random() * 6, wayZ * on + wayX * out,
+                    wide * (0.8 + Math.random() * 0.5), thick, long * (0.6 + Math.random() * 0.7),
+                    tint[0] * shade, tint[1] * shade, tint[2] * shade, false, Math.random() * (isOver ? 0.02 : 0.1), high, true,
+                );
+            }
+            for (let each = 0; each < 14 * bits; each++) {
+                const out = any(1);
+                puff(noseX - wayZ * out * 1.2, y + 0.3 + Math.random() * 1.6, noseZ + wayX * out * 1.2, wayX * pace * 0.45 - wayZ * out * 7, 1 + Math.random() * 3.5, wayZ * pace * 0.45 + wayX * out * 7, 0.7 + Math.random() * 0.7, 1.7 + Math.random(), 0.4, 0.2, light);
+            }
         };
         const raw = [0.56, 0.4, 0.23] as const;
         const redPaint = [0.2, 0.034, 0.024] as const;
@@ -450,6 +527,7 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
             case PropKind.Barn:
                 comeApart(isWeathered ? [raw, wood, wood] : [raw, redPaint, redPaint, wood], 5, 7);
                 for (let each = 0; each < 18; each++) throwAt(any(4), Math.random() * 4, any(6), 0.07, 0.03, 0.4 + Math.random() * 0.4, straw, Math.random() * 1.4);
+                ramThrough(isWeathered ? [raw, wood] : [redPaint, raw, redPaint], 12, 0.24, 0.035, 2.3, 1.2);
                 cough(24, 5, 6, 7);
                 told(true);
                 break;
@@ -473,6 +551,7 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                 break;
             case PropKind.Shed:
                 comeApart([wood, tin], 5, 3, 0.7);
+                ramThrough([wood, raw], 10, 0.2, 0.03, 1.9, 1.2);
                 cough(9, 5, 3, 3);
                 told();
                 break;
@@ -501,13 +580,72 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
                 for (let each = 0; each < 60; each++) spark(x + any(1), y + 8.7, z, any(6), Math.random() * 5, any(6), 0.5 + Math.random() * 0.5, 1, 3, 5, 8);
                 break;
             case PropKind.Fence:
+                ramThrough([wood], 4, 0.11, 0.09, 1.3, 1.2);
                 puff(x, y + 0.5, z, vx * 0.3, 1, vz * 0.3, 0.9, 1.6, 0.35);
                 break;
             case PropKind.Bale:
-                for (let each = 0; each < 26; each++) throwAt(any(0.7), 0.2 + Math.random() * 1.3, any(0.7), 0.03 + Math.random() ** 3 * 0.2, 0.03, 0.3 + Math.random() * 0.6, straw);
+                //  It comes off its roll in clumps, of which one in three is drawn, and a cloud of straws.
+                ramThrough([[0.62, 0.45, 0.19], [0.5, 0.36, 0.15]], 42, 0.46, 0.3, 0.6, 1.9);
+                for (let each = 0; each < 170; each++) throwAt(any(0.7), 0.2 + Math.random() * 1.3, any(0.7), 0.03 + Math.random() ** 3 * 0.2, 0.03, 0.3 + Math.random() * 0.6, straw);
                 for (let each = 0; each < 7; each++) puff(x + any(0.6), y + 0.8, z + any(0.6), vx * 0.4 + any(3), 1.6 + Math.random() * 2, vz * 0.4 + any(3), 1.3, 2.2, 0.42, 0, 1.9);
                 break;
         }
+    }
+
+    /** What the room says is broken and this page has not seen go: with a burst where it is news, and gone already for
+     *  a page that comes late. */
+    function hearRoom() {
+        const { gone, landClock } = shown;
+        if (gone !== list) read = -1;
+        list = gone;
+        if (!gone || gone.version === read) return;
+        const tell = (index: number, tick: number) => {
+            if (tick === 0 || isGone[index]) return;
+            const { yaw } = props[index]!;
+            burst(index, { vx: -Math.sin(yaw) * 14, vz: -Math.cos(yaw) * 14, along: 0, aside: 0 }, landClock * 60 - tick > 90);
+        };
+        const isKnown = read >= 0 && gone.forEachChange(read, ({ from, to, value }) => {
+            for (let index = from; index <= to; index++) tell(index, value);
+        });
+        if (!isKnown) gone.values.forEach((tick, index) => tell(index, tick));
+        read = gone.version;
+    }
+
+    /** What is light goes as a truck is drawn touching it, by its true shape: the picture before the touch would be
+     *  one too early, and the picture after has its nose inside. */
+    function ram(car: ShownCar) {
+        const { position, velocity, yaw } = car;
+        const { x, y, z } = position;
+        const pace = Math.hypot(velocity.x, velocity.z);
+        let isAtWall = false;
+        for (const at of readNear(x, z)) {
+            const solid = solids[at]!;
+            if (isGone[solid.prop] || y > solid.top) continue;
+            place.x = x;
+            place.z = z;
+            place.yaw = yaw;
+            const isHeavy = isHeavyAt(solid.prop);
+            if (readWall(place, solid) < (isHeavy ? -0.3 : -pace * 0.008)) continue;
+            if (isHeavy) {
+                //  What it lost of its way into the wall since the last pictures is the blow.
+                const lost = (velocity.x - car.wasX) * wayOut.x + (velocity.z - car.wasZ) * wayOut.z;
+                if (!car.isAtWall && lost > 2 && !car.isTumbling) knockCar(car, lost, -wayOut.x, -wayOut.z, true);
+                isAtWall ||= car.isAtWall || lost > 2;
+                continue;
+            }
+            const prop = props[solid.prop]!;
+            knockCar(car, Math.max(1, pace * readCost(prop)), velocity.x / (pace || 1), velocity.z / (pace || 1), false);
+            //  One that stands or rolls pushes with its nose.
+            const [wayX, wayZ] = pace > 2 ? [velocity.x / pace, velocity.z / pace] : [-Math.sin(yaw), -Math.cos(yaw)];
+            const offX = x - prop.x;
+            const offZ = z - prop.z;
+            const by = { vx: wayX * Math.max(pace, 2), vz: wayZ * Math.max(pace, 2), along: offX * wayX + offZ * wayZ + halfLong, aside: offZ * wayX - offX * wayZ };
+            burst(solid.prop, by, false);
+        }
+        car.isAtWall = isAtWall;
+        //  Its speed of a few pictures ago: the room's word of another's comes in steps.
+        car.wasX += (velocity.x - car.wasX) * Math.min(1, shown.delta * 14);
+        car.wasZ += (velocity.z - car.wasZ) * Math.min(1, shown.delta * 14);
     }
 
     return {
@@ -520,33 +658,41 @@ export function createProps(debris: ReturnType<typeof createDebris>, isBare: boo
         update() {
             if (shown.mine) mineAt.value.copy(shown.mine.position).setY(shown.mine.position.y + 1);
             placeViewDev();
-            noteFoot(shown.delta);
+            noteFeet(shown.delta);
             const now = shown.stormClock;
-            if (shown.seed !== seed || (now < clock - 5 && now >= 0)) restore(shown.seed);
+            if (shown.seed !== seed || shown.landKey !== drawnKey) {
+                drawnKey = shown.landKey;
+                restore(shown.seed);
+                read = -1;
+            }
+            //  A storm that was added: what is gone stays gone.
+            //  In the picture after the one that worked out its way: a phone has not the time for both in one.
+            else if (shown.plan.storms.length !== stormCount) {
+                if (isTold) readOrder();
+                isTold = !isTold;
+            }
             const isLate = now > clock + 1.5;
             clock = now;
             while (next < order.length && (breakTimes[order[next] ?? 0] ?? Infinity) <= now) {
                 const index = order[next++];
-                if (index !== undefined) burst(index, true, 0, 0, isLate);
+                if (index !== undefined) burst(index, undefined, isLate);
             }
             while (owed[0] && owed[0].at <= particleClock.value) owed.shift()?.blow();
             for (const car of shown.cars) {
-                if (car.mode === CarMode.Lifted) continue;
-                visitProps(car.position.x, car.position.z, (index) => {
-                    const prop = props[index];
-                    if (!prop || isGone[index]) return;
-                    const away = Math.hypot(prop.x - car.position.x, prop.z - car.position.z);
-                    if (away > prop.reach * prop.size + 1.2) return;
-                    if (car.position.y - prop.y > (isTall(prop.kind) ? 6 : 1.4)) return;
-                    burst(index, false, car.velocity.x, car.velocity.z, false);
-                });
+                car.wallAge += shown.delta;
+                if (car.mode !== CarMode.Lifted) ram(car);
             }
+            hearRoom();
             const hit = import.meta.env?.DEV ? (window as unknown as { breakDev?: number[] }).breakDev : undefined;
             if (hit) {
                 //  In development, a blow at a place, for a look at one thing breaking.
                 const [x = 0, z = 0, vx = 0, vz = 0] = hit;
                 (window as unknown as { breakDev?: number[] }).breakDev = undefined;
-                visitProps(x, z, (index) => burst(index, false, vx, vz, false));
+                const pace = Math.hypot(vx, vz) || 1;
+                visitProps(x, z, (index) => {
+                    const { x: px, z: pz } = props[index]!;
+                    burst(index, { vx, vz, along: ((x - px) * vx + (z - pz) * vz) / pace, aside: ((x - px) * -vz + (z - pz) * vx) / pace }, false);
+                });
             }
             const { camera } = sight;
             const lag = camera ? readLag(camera) : 0;

@@ -41,7 +41,7 @@ export interface Level {
 }
 
 /** What a film is drawn at: past what a card holds at 60 pictures a second. */
-export const film: Level = { storm: [110, 36], sky: 0.75, skyRatio: 4, isCoarse: false, sunMap: 8192, plants: 1, whole: 2.6, bits: 1, hasFineGround: true, clods: 1, thick: 1, cars: "film", isBare: false, view: Infinity };
+export const film: Level = { storm: [260, 90], sky: 0.75, skyRatio: 4, isCoarse: false, sunMap: 8192, plants: 1, whole: 8, bits: 1, hasFineGround: true, clods: 1, thick: 1, cars: "film", isBare: false, view: Infinity };
 const high: Level = { storm: [60, 20], sky: 0.5, skyRatio: 1.5, isCoarse: false, sunMap: 2048, plants: 1, whole: 1, bits: 1, hasFineGround: true, clods: 1, thick: 1, cars: "whole", isBare: false, view: Infinity };
 const levels: Partial<Record<QualityLevel, Level>> = {
     [QualityLevel.Minimum]: { storm: [15, 6], sky: 0.3, skyRatio: 1.25, isCoarse: true, sunMap: 1024, plants: 1, whole: 0.2, bits: 0.2, hasFineGround: false, clods: 0, thick: 1.8, cars: "bare", isBare: true, view: 620 },
@@ -53,6 +53,15 @@ const levels: Partial<Record<QualityLevel, Level>> = {
  *  shaders and the same sharp picture, with less far off, thinner grass, half the dust and a storm of fewer looks. */
 export const thinned = (level: Level): Level => ({ ...level, storm: [12, 5], sky: level.sky * 0.85, view: 440, plants: 0.55, whole: 0.14, bits: 0.12, thick: 3 });
 
+/** Low for a computer that could not keep up in its last round (pace.ts), with the programs and shapes the page
+ *  has. Its next visit begins on Minimum itself. */
+export const slowed = (level: Level): Level => ({ ...level, storm: [20, 8], sky: 0.26, plants: 0.3, whole: 0.25, bits: 0.25, clods: 0 });
+
+/** Minimum with a finer storm and sky, for a phone whose player asked for it (src/hud/SmootherRow.tsx). */
+export const finer = (level: Level): Level => ({ ...level, storm: [22, 9], sky: 0.45 });
+/** Samples of each dot on the edge of a shape that such a phone draws. WebGPU knows one or four. */
+export const smoothEdges = 4;
+
 export const readLevel = (level: QualityLevel): Level => levels[level] ?? high;
 
 /** What the picture is drawn with now, for what stands over it. */
@@ -61,10 +70,25 @@ export const drawing = { isBare: false };
 /** The levels from the plainest to the finest. */
 export const rungs = [QualityLevel.Minimum, QualityLevel.Low, QualityLevel.Medium, QualityLevel.High] as const;
 
+/** Cards of a laptop, and the smallest of their kind: a third of a desktop's. */
+const small = /Laptop|Max-Q|RTX \d0[1-5]0|RX \d[3-5]\d\d|RX \d{4}[MS]|\bA3\d0|\bA\d{3}M/;
+/** Intel's graphics inside a processor, which carry the name of its cards. */
+const inside = /\bArc\b(?!.*\b(A[3-7]\d0|B5\d0))/;
 /** The rung a computer begins on: the picture is always whole, so a card with
- *  a screen of many dots, and any computer without one, takes the plainer level.
- *  The plainest is a phone's. In millions of dots: 1080p has 2.1, 1440p 3.7, 4K 8.3. */
-export const pickStart = (dots: number, isGraphicsCard: boolean) => (isGraphicsCard && dots <= 3 ? 2 : 1);
+ *  a screen of more dots than it can fill, and any computer without one, takes the plainer level.
+ *  The plainest is a phone's. In millions of dots: 1080p has 2.1, 1440p 3.7, 3440x1440 5, 4K 8.3. */
+export const pickStart = (dots: number, isGraphicsCard: boolean, name = "") =>
+    isGraphicsCard && !inside.test(name) && dots <= (small.test(name) ? 3 : 5.5) ? 2 : 1;
+/** The engine's way of drawing the picture less sharp while it comes too slowly, and sharp again once there is
+ *  room: a computer's only under Automatic and on Low, so a level chosen by hand is always every dot of the screen.
+ *  It lets go of sharpness under 85% of what it aims at, which is 28 a second: a browser that
+ *  saves the battery holds an even 30, and fewer dots bring it nothing. The words over the picture stay sharp. */
+export const readSharpening = ({ rung, isAutomatic, isTouch }: { rung: number; isAutomatic: boolean; isTouch: boolean }) =>
+    isAutomatic && !isTouch && rung <= 1
+        ? { enabled: true, minimumScale: leastSharp, targetFrameRate: 28 / 0.85 }
+        : { enabled: false, minimumScale: 0.9, targetFrameRate: undefined };
+/** The least of the screen's lines, a side, it draws. */
+export const leastSharp = 0.7;
 /** The dots of this screen, in millions: a small window may fill it later. */
 export const readDots = () => (screen.width * screen.height * window.devicePixelRatio ** 2) / 1e6;
 
@@ -122,10 +146,13 @@ export function keepLean() {
     }
 }
 
-//  The rung this machine was found to hold, for its next visit.
+//  The rung this computer was found to hold, for its next visit.
 const heldAt = "too-close.held";
 export function readHeld(): number | undefined {
     try {
+        //  A recording and the speed test hold their own level, and a phone's is found by its sharpness.
+        const query = new URLSearchParams(location.search);
+        if (query.has("steady") || query.has("probe") || matchMedia("(pointer: coarse)").matches) return;
         const held = localStorage.getItem(heldAt);
         return held !== null && Number(held) in rungs ? Number(held) : undefined;
     } catch {

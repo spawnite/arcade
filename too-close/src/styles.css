@@ -24,3 +24,16 @@
         transition-duration: 2.5s;
     }
 }
+
+/*  The engine blurs the picture behind its menu, its shop and its small panes.
+    Over a canvas that costs most of the frames: 7 pictures a second with the
+    shop open, 60 without. A denser dark keeps the words as easy to read.
+    Without !important the engine's own classes win on the page. */
+[class*="backdrop-blur"],
+.hud-plate {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+dialog[data-engine-menu][class*="backdrop-blur"] {
+    background-color: rgb(0 0 0 / 70%) !important;
+}

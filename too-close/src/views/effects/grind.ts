@@ -1,6 +1,7 @@
 import { AdditiveBlending, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshBasicNodeMaterial, PlaneGeometry, Vector3, Vector4 } from "three/webgpu";
 import { abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, exp, float, Fn, If, length, max, mix, normalize, positionGeometry, positionWorld, renderGroup, select, smoothstep, uniform, uv, varying, vec3, vec4 } from "three/tsl";
 import { stormUniforms } from "../storm/atmosphere";
+import { readBefore } from "../storm/behind";
 import { particleClock } from "./particles";
 import { isWarming } from "../warm";
 import { makeFresh, often } from "./send";
@@ -62,7 +63,7 @@ function makeGrains() {
     const hot = clamp(ahead.mul(1.35).sub(0.25).sub(cool.mul(0.75)).add(heat.sub(1).mul(0.35)), 0, 1) as Any;
     const core = smoothstep(0.55, 0.05, across).mul(hot) as Any;
     const tone = mix(mix(vec3(1.5, 0.2, 0.012), vec3(4.6, 1.25, 0.1), hot), vec3(12, 8.6, 4.4), core) as Any;
-    const fade = varying(smoothstep(1, 0.55, share).mul(smoothstep(2, 5, reach))) as Any;
+    const fade = varying(smoothstep(1, 0.55, share).mul(smoothstep(2, 5, reach)).mul(readBefore(middle))) as Any;
     material.colorNode = tone.mul(heat).mul(smoothstep(1, 0.35, across)).mul(smoothstep(0, 0.45, ahead)).mul(smoothstep(1, 0.96, ahead)).mul(fade);
     material.opacityNode = float(1);
     const mesh = new Mesh(geometry, material);

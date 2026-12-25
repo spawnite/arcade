@@ -39,6 +39,7 @@ export const CarTrait = defineTrait(
         modeAt: -10,
         boost: 1,
         isBoosting: false,
+        isBoostSpent: false,
         isDrifting: false,
         loose: 0,
         slamAt: -1,
@@ -46,12 +47,14 @@ export const CarTrait = defineTrait(
         slamLanded: false,
         shovedAt: -10,
         shovedBy: -1,
+        liftStorm: 0,
         liftAngle: 0,
         liftRadius: 0,
         tumbleTurns: 0,
         flightSeconds: 1,
         rolls: 0,
         leans: 0,
+        held: 0,
         at: 0,
     },
     {
@@ -70,6 +73,7 @@ export const CarTrait = defineTrait(
                 liftRadius: 0.5,
                 flightSeconds: 0.1,
                 leans: 0.3,
+                held: 0.3,
                 at: 0.02,
             },
         },
@@ -103,13 +107,26 @@ export const yawToRotation = (yaw: number, into: Quaternion) =>
 export function spawnCar(
     step: AuthoritativeStep | JoinStep,
     place: { x: number; z: number; yaw: number },
-    standing: { seat: number; name: string; paint: number; body: number; isPerson: boolean },
+    standing: { seat: number; name: string; paint: number; body: number; isPerson: boolean } & Parameters<typeof StandingTrait>[0],
+    /** How often a second the room sends it, for one that no person drives. Left out, at every step. */
+    sendsPerSecond?: number,
 ): Entity {
     const state = makeCarState(place.x, place.z, place.yaw);
     return spawn(step, {
         position: state.position.clone(),
         rotation: yawToRotation(place.yaw, new Quaternion()),
         traits: [CarTrait(state), HornTrait, StandingTrait(standing)],
+        ...(sendsPerSecond && { sendsPerSecond }),
+    });
+}
+
+/** Another car in the place of this one, just as it is, but sent at every step: how often is settled as a car is made. */
+export function spawnTwin(step: AuthoritativeStep, car: Entity): Entity {
+    const { position, velocity, ...state } = car.get(CarTrait)!;
+    return spawn(step, {
+        position: position.clone(),
+        rotation: yawToRotation(state.yaw, new Quaternion()),
+        traits: [CarTrait({ ...state, position: position.clone(), velocity: velocity.clone() }), HornTrait({ ...car.get(HornTrait)! }), StandingTrait({ ...car.get(StandingTrait)! })],
     });
 }
 

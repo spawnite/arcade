@@ -39,7 +39,9 @@ import { often, sendAll, sendPart } from "../effects/send";
 import { withAir } from "../air";
 import { particleClock } from "../effects/particles";
 import { stormUniforms } from "../storm/atmosphere";
-import { axisOf, footBefore, goneRound, goneRoundFor, hidesFoot, layAlong, orbitAt, passOver, turnBy } from "./flight";
+import { shineOn } from "../storm/fireShine";
+import { readShared } from "../storm/near";
+import { axisOf, goneRound, goneRoundFor, hidesFoot, layAlong, orbitAt, passOver, takenAt, turnBy } from "./flight";
 import { Builder, Skin } from "./pieces";
 import { clearOfSight, paintLoot } from "./propMaterial";
 import { readSprays } from "./sprays";
@@ -215,7 +217,7 @@ function makeOrbit(kinds: readonly Going[], isLeafy = false) {
     const reach = way.x.add(cycle.mul(9)).add(sin(age.mul(1.3).add(seed.mul(30))).mul(2.5)) as any;
     //  What is heavy goes slower.
     const angle = seed.mul(60).add(goneRoundFor(age, way.x, way.w, mix(float(34), float(24), own.w))) as any;
-    const round = orbitAt(reach, lift, way.z, angle);
+    const round = orbitAt(readShared(seed), reach, lift, way.z, angle);
     const big = own.w;
     const place = mix(round, passOver(round), big) as any;
     //  Laid along the wind, rolling, its nose hunting up and down.
@@ -251,6 +253,7 @@ function makeOrbit(kinds: readonly Going[], isLeafy = false) {
         //  The sky lights what turns its dark side to us, or it is a black slab.
         material.emissiveNode = paint.mul(0.12);
     }
+    shineOn(material, place);
     withAir(material, float(1));
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
@@ -284,19 +287,20 @@ export function createDebris(isBare: boolean) {
         const age = isOrbit
             ? stormUniforms.seconds.add(seed.mul(50))
             : max(particleClock.sub(start.w), 0);
-        const foot = vec3(stormUniforms.foot.x, 0, stormUniforms.foot.y);
+        const storm = isOrbit ? readShared(seed) : takenAt(start.xz, age);
+        const foot = vec3(storm.foot.x, 0, storm.foot.y);
         //  Round and up in the funnel: a turn every two seconds or so, low
         //  ones wide, high ones lost in the cloud.
         const cycle = isOrbit ? fract(age.div(throwBy.w)) : clamp(age.div(throwBy.w), 0, 1);
         const lift = isOrbit ? cycle.mul(throwBy.y) : cycle.mul(cycle).mul(throwBy.y.mul(3).add(46));
         //  Which side of the foot it was taken from, and how far in it goes.
-        const taken = start.xz.sub(isOrbit ? foot.xz : footBefore(age)) as any;
+        const taken = start.xz.sub("was" in storm ? storm.was : storm.foot) as any;
         const last = float(17).add(seed.mul(16)) as any;
         //  A long board goes slower than a chip, and turns over slower still.
         const heft = clamp(shape.z, 0.25, 2) as any;
         const reach = isOrbit
             ? throwBy.x.add(cycle.mul(9)).add(sin(age.mul(1.3).add(seed.mul(30))).mul(2.5))
-            : mix(length(taken), last, smoothstep(0, 0.45, cycle));
+            : mix(mix(length(taken), last, smoothstep(0, 0.45, cycle)), 3, smoothstep(0.5, 0.8, cycle));
         const first = isOrbit
             ? seed.mul(60)
             : (taken.y as any).atan(taken.x);
@@ -304,19 +308,21 @@ export function createDebris(isBare: boolean) {
         const share = clamp(lift.div(165), 0, 1);
         const orbit = foot.add(
             vec3(
-                (cos(angle) as any).mul(reach).add(stormUniforms.lean.x.mul(share)),
+                (cos(angle) as any).mul(reach).add(storm.lean.x.mul(share)),
                 (lift as any).add(isOrbit ? throwBy.z : start.y),
-                (sin(angle) as any).mul(reach).add(stormUniforms.lean.y.mul(share)),
+                (sin(angle) as any).mul(reach).add(storm.lean.y.mul(share)),
             ),
         ) as any;
         let place: any = orbit;
+        /** 1 for what lies on the land: it hides nothing, and stays however near the lens comes. */
+        let lying: any = float(0);
         let grown: any = isOrbit ? smoothstep(0, 0.06, cycle).mul(smoothstep(1, 0.8, cycle)) : float(1);
         //  Each starts at a turn of its own, or a burst is a stack of sticks.
         const spun = seed.mul(97) as any;
         let tumble: any = age.mul(isOrbit ? float(1.4).add(seed.mul(2.4)) : float(1.6).add(seed.mul(2.8)).div(heft.add(0.5))).add(spun);
         if (!isOrbit) {
-            //  hue.w: 1 the funnel's, 0 a car's: thrown, then down to lie.
-            const isTaken = hue.w;
+            //  hue.w: 1 the funnel's, 0 thrown, then down to lie, 2 the same by a truck.
+            const isTaken = step(0.5, hue.w).mul(step(hue.w, 1.5)) as any;
             const gravity = 15;
             //  One that falls carries its height over the land in throwBy.w.
             const drop = throwBy.y
@@ -329,16 +335,17 @@ export function createDebris(isBare: boolean) {
             const outward = start.xyz.add(vec3(throwBy.x, throwBy.y.mul(0.5), throwBy.z).mul(age.mul(0.6)));
             const caught = mix(outward, orbit, smoothstep(0, 1.1, age));
             place = mix(flown, caught, isTaken);
-            grown = mix(
-                smoothstep(48, 40, age),
-                smoothstep(1, 0.75, age.div(throwBy.w)),
-                isTaken,
-            ).mul(age.greaterThan(0).select(1, 0));
+            //  It ends in the funnel's dust or in the land, never in the open.
+            place = place.sub((vec3 as any)(0, smoothstep(40, 47, age).mul(isTaken.oneMinus()).mul(1.6), 0));
+            grown = mix(step(age, 47), smoothstep(1, 0.86, age.div(throwBy.w)), isTaken).mul(age.greaterThan(0).select(1, 0));
+            lying = smoothstep(drop, drop.add(0.2), age).mul(isTaken.oneMinus());
             tumble = mix(down.mul(float(3).add(seed.mul(5)).div(heft.add(0.5))).add(spun), tumble, isTaken);
         }
         const axis = normalize(vec3(sin(seed.mul(91)), cos(seed.mul(57)), sin(seed.mul(33).add(1))).add(0.01));
         //  One that comes at the lens is gone before it fills it.
-        const seen = smoothstep(9, 24, length(place.sub(cameraPosition))).mul(clearOfSight(place, float(3.5)));
+        //  A truck's flies about it, and only the way from the lens to its back stays free.
+        const away = length(place.sub(cameraPosition)) as any;
+        const seen = mix(smoothstep(9, 24, away).mul(clearOfSight(place, float(3.5))), smoothstep(2, 4.5, away).mul(clearOfSight(place, float(1.4), -2.4)), isOrbit ? float(0) : step(1.5, hue.w)).max(lying.mul(smoothstep(1, 2.4, away))) as any;
         //  Wood is torn, not sawn: straight, with its ends split along the
         //  grain. What is nearly as wide as long is earth: a rough lump that
         //  crumbs hang from.
@@ -427,7 +434,7 @@ export function createDebris(isBare: boolean) {
             (orbit.mesh.geometry as InstancedBufferGeometry).instanceCount = Math.round(straws * share);
         },
         /** Tears one board loose. `isTaken` sends it round the funnel. One that
-         *  is not falls to the land, which it leaves from `high` above. */
+         *  is not falls to the land, which it leaves from `high` above. `isBlow`: a truck threw it. */
         tear(
             x: number,
             y: number,
@@ -444,6 +451,7 @@ export function createDebris(isBare: boolean) {
             isTaken: boolean,
             delay = 0,
             high = 0,
+            isBlow = false,
         ) {
             //  Of the clods the foot digs up, one in three, and none a boulder.
             if (h > 0.08 && w / l > 0.42) {
@@ -457,7 +465,7 @@ export function createDebris(isBare: boolean) {
             pool.start.setXYZW(pool.next, x, y, z, particleClock.value + delay);
             pool.throwBy.setXYZW(pool.next, vx, vy, vz, isTaken ? 5 + Math.random() * 4 : high);
             pool.shape.setXYZW(pool.next, w, h, l, Math.random());
-            pool.hue.setXYZW(pool.next, r, g, b, isTaken ? 1 : 0);
+            pool.hue.setXYZW(pool.next, r, g, b, isTaken ? 1 : isBlow ? 2 : 0);
             pool.next = (pool.next + 1) % pool.count;
             pool.fresh++;
         },

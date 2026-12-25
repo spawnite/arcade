@@ -3,7 +3,8 @@ import { attribute, cos, float, floor, fract, length, max, min, mix, normalize, 
 import { roadHalf } from "../../world/land";
 import { withAir } from "../air";
 import { forFilm } from "../film";
-import { stormUniforms } from "../storm/atmosphere";
+import { shown } from "../scene";
+import { readFootAway } from "../storm/near";
 import { readHeightNode, readRoadOff } from "./heightNodes";
 import { weld } from "./pieces";
 import { isTornNear, readScar } from "./scar";
@@ -90,7 +91,7 @@ export function createClods() {
     const away = length(place.sub(middle));
     const off = readRoadOff(place) as any;
     const isField = step(roadHalf - 0.6, min(off.x, off.y));
-    const fromFoot = length(place.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y)));
+    const fromFoot = readFootAway(place);
     const stands = max(smoothstep(0.12, 0.45, readScar(place) as any), smoothstep(35, 24, fromFoot).mul(0.7)).mul(smoothstep(reach, reach * 0.8, away)) as any;
     const own = fract(seed.z.mul(37)) as any;
     const isStalk = step(0.7, seed.w) as any;
@@ -130,8 +131,8 @@ export function createClods() {
             const flat = Math.hypot(fx, fz) || 1;
             const { x, z } = camera.position;
             middle.value.set(x + (fx / flat) * 28, z + (fz / flat) * 28);
-            const { x: footX, y: footZ } = stormUniforms.foot.value;
-            mesh.visible = isWarming() || (geometry.instanceCount > 0 && (Math.hypot(footX - middle.value.x, footZ - middle.value.y) < reach + 36 || isTornNear(middle.value.x, middle.value.y, reach)));
+            const isBeside = shown.storms.some((storm) => storm.isUp && Math.hypot(storm.x - middle.value.x, storm.z - middle.value.y) < reach + 36);
+            mesh.visible = isWarming() || (geometry.instanceCount > 0 && (isBeside || isTornNear(middle.value.x, middle.value.y, reach)));
         },
     };
 }

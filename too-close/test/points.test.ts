@@ -9,7 +9,7 @@ const step = 1 / 60;
  *  That word comes 0.1 s late, up to the storm's end and on. */
 it.each([["paid to the end", 99], ["passed just before it", 0.05], ["passed 3 s before it", 3]])("never takes a point back from a car %s, and never shows one the room did not give", (_, losesBefore) => {
     const car = { seat: 0, mode: CarMode.Ground, isTumbling: false, distance: 20, share: 1, told: 0, points: 0, reading: 0, run: 0, wasPaid: false } as ShownCar;
-    Object.assign(shown, { cars: [car], leader: 0, phase: RoundPhase.Storm });
+    Object.assign(shown, { cars: [car], leaders: [0], phase: RoundPhase.Storm });
     let most = 0;
     for (let clock = stormSeconds - 4; clock < stormSeconds + 1; clock += step) {
         const heard = Math.min(clock, stormSeconds) - 0.1;

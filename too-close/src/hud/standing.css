@@ -1,0 +1,90 @@
+/* Where I stand in a match, at one spot at every second: the clock with how many are left beside it, and under them my place and the rule. */
+.chase.is-royale {
+    --middle: 50%;
+    /* Where the clock ends, from the middle: it grows to the left, and the count beside it never moves. */
+    --ends: calc(var(--unit) * -2.6);
+    --row: calc(var(--unit) * 1.5 + var(--top, 0px));
+}
+.chase.is-royale.is-touch {
+    --ends: calc(var(--unit) * 0.4);
+}
+.chase.is-royale .chase-clock,
+:root[data-moment="watching"] .chase.is-royale .chase-clock {
+    top: var(--row);
+    left: calc(var(--middle) + var(--ends));
+    /* As tall as the count's line beside it, so both share a middle at every size of the clock. */
+    line-height: calc(var(--unit) * 4);
+    white-space: nowrap;
+    transform: translateX(-100%);
+}
+.chase-left {
+    display: none;
+}
+.chase.is-royale:not(.is-warm, .is-lined, .is-over) .chase-left {
+    position: absolute;
+    top: var(--row);
+    left: calc(var(--middle) + var(--ends) + var(--unit) * 1.4);
+    display: flex;
+    gap: 0.3em;
+    align-items: baseline;
+    font-size: max(0.75rem, calc(var(--unit) * 2.1));
+    font-weight: 700;
+    line-height: calc(var(--unit) * 4);
+    white-space: nowrap;
+}
+.chase-left-count {
+    font-size: 1.35em;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+}
+/* The last seconds are the clock itself, large and red. */
+.chase.is-royale .chase-call[data-tone="last"] {
+    top: calc(var(--unit) * 0.5 + var(--top, 0px));
+    right: calc(100% - var(--middle) - var(--ends));
+    left: auto;
+    font-size: calc(var(--unit) * 5.8);
+    line-height: 1;
+    text-align: right;
+    transform-origin: right;
+}
+.chase.is-royale .chase-plate {
+    top: calc(var(--unit) * 6.3 + var(--top, 0px));
+    left: var(--middle);
+    flex-direction: column;
+    gap: calc(var(--unit) * 0.5);
+    font-size: max(0.75rem, calc(var(--unit) * 2));
+    line-height: 1;
+}
+.chase.is-royale .chase-plate-chip {
+    /* One width for every place, so nothing moves as it changes. */
+    box-sizing: content-box;
+    min-width: 3.15em;
+    text-align: center;
+}
+/* On the wrong side of the line it is filled and loud, on the right one a quiet outline: told apart without the hue too. */
+.chase-plate[data-state="in"] .chase-plate-chip {
+    color: #74d774;
+    background: rgb(10 12 12 / 78%);
+    box-shadow: inset 0 0 0 max(2px, 0.07em) #74d774;
+}
+.chase-plate[data-state="short"] .chase-plate-chip {
+    background: #ff5a2c;
+}
+.chase.is-royale .chase-moment {
+    top: calc(var(--unit) * 14);
+}
+/* Its key once used needs no telling: what is left is how ready it is. */
+.chase-tool.is-known .chase-key {
+    display: none;
+}
+/* The final is decided, and everybody still drives: what tells of time and pay is gone, until my place comes. */
+.chase.is-royale.is-done :is(.chase-clock, .chase-left, .chase-plate, .chase-state, .chase-line) {
+    opacity: 0;
+}
+/* A line of words in the messages' own place, between the board and the map. */
+.chase.is-royale .chase-call:is([data-tone="left"], [data-tone="joined"]) {
+    top: calc(var(--unit) * 14);
+    font-size: calc(var(--unit) * 3.5);
+    line-height: 1.1;
+    transform: none;
+}

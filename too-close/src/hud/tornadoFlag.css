@@ -1,0 +1,277 @@
+/* My tornado's mark: a pin whose point is on it, or an arrow at the edge toward it. Beside any other storm, a few words. */
+.chase-flag {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.5);
+    white-space: nowrap;
+    opacity: 0;
+}
+.chase-flag.is-in {
+    opacity: 1;
+}
+.chase-flag[data-beside="left"] {
+    flex-direction: row-reverse;
+}
+.chase-flag-plate {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.7);
+}
+.chase-flag-pin {
+    display: none;
+}
+.chase-flag.is-mine {
+    --size: calc(var(--unit) * 2.2);
+    width: var(--size);
+    height: calc(var(--size) * 1.3);
+    /* It goes as I come to it. */
+    transition: opacity 0.3s ease-out;
+}
+.chase.is-touch .chase-flag.is-mine {
+    --size: calc(var(--unit) * 2.8);
+}
+.chase-flag.is-mine .chase-flag-pin {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.chase-flag-pin > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+.chase-flag[data-side="in"] .chase-flag-pin > svg:last-child,
+.chase-flag:not([data-side="in"]) .chase-flag-pin > svg:first-child,
+.chase-flag.is-mine :is(.chase-flag-funnel, .chase-flag-way) {
+    display: none;
+}
+/* My metres to it over it, and its name while that is told. At the edge they stand under the arrow. */
+.chase-flag.is-mine .chase-flag-plate {
+    position: absolute;
+    bottom: calc(100% + var(--unit) * 0.3);
+    left: 50%;
+    display: block;
+    line-height: 1.1;
+    text-align: center;
+    transform: translateX(-50%);
+}
+.chase-flag.is-mine:not([data-side="in"]) .chase-flag-plate {
+    top: calc(100% + var(--unit) * 0.2);
+    bottom: auto;
+}
+.chase-flag-far {
+    font-size: max(0.75rem, calc(var(--unit) * 2));
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.chase-flag-far:empty {
+    display: none;
+}
+.chase-flag-funnel {
+    width: calc(var(--unit) * 3.6);
+    height: calc(var(--unit) * 3.6);
+}
+.chase-flag-funnel > svg,
+.chase-head-funnel > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.chase-flag-name {
+    font-size: calc(var(--unit) * 1.8);
+    font-weight: 800;
+}
+/* The words' own point, on the storm's side of them. */
+.chase-flag:not(.is-mine) {
+    gap: 0;
+}
+.chase-flag-way {
+    display: none;
+    flex: none;
+    width: calc(var(--unit) * 1.3);
+    height: calc(var(--unit) * 2.4);
+    background: #0c0e0e;
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+    opacity: 0.72;
+}
+.chase-flag.is-at[data-beside="right"] .chase-flag-way {
+    display: block;
+}
+.chase-flag.is-at[data-beside="left"] .chase-flag-way {
+    display: block;
+    clip-path: polygon(100% 50%, 0 0, 0 100%);
+}
+/* Any other storm: hollow, small and quiet. */
+.chase-flag:not(.is-mine) .chase-flag-plate {
+    gap: calc(var(--unit) * 0.4);
+    opacity: 0.78;
+}
+.chase-flag:not(.is-mine) .chase-flag-funnel {
+    width: calc(var(--unit) * 1.9);
+    height: calc(var(--unit) * 1.9);
+}
+.chase-flag:not(.is-mine) .chase-flag-name {
+    font-size: calc(var(--unit) * 1.5);
+}
+
+/* All eight at my storm at every second, so the rows are low. */
+.chase.is-royale .chase-board {
+    --row-tall: max(0.8125rem, calc(var(--unit) * 1.8));
+    width: calc(var(--unit) * 17.5);
+}
+.chase.is-royale.is-touch .chase-board {
+    width: calc(var(--unit) * 19.4);
+}
+/* I am at it: that is no small thing any more. */
+.chase-flag.is-at:not(.is-mine) .chase-flag-plate {
+    padding: calc(var(--unit) * 0.4) calc(var(--unit) * 0.8);
+    background: rgb(10 12 12 / 72%);
+    opacity: 1;
+}
+.chase-flag.is-at:not(.is-mine) .chase-flag-name {
+    font-size: calc(var(--unit) * 2.2);
+}
+.chase-head {
+    display: none;
+}
+.chase.is-royale .chase-head {
+    position: relative;
+    order: -1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: calc(var(--unit) * 0.5);
+    height: calc(var(--unit) * 2.6);
+    margin-bottom: calc(var(--unit) * 0.3);
+    font-size: calc(var(--unit) * 1.75);
+}
+.chase-head-funnel {
+    flex: none;
+    width: calc(var(--unit) * 2.3);
+    height: calc(var(--unit) * 2.3);
+}
+.chase-head-name {
+    flex: 1;
+    white-space: nowrap;
+}
+.chase-head-round {
+    white-space: nowrap;
+    padding-right: calc(var(--unit) * 0.7);
+    font-size: calc(var(--unit) * 1.5);
+}
+.chase-head.is-double .chase-head-round {
+    font-size: calc(var(--unit) * 1.9);
+    font-weight: 900;
+    color: #ffc46b;
+}
+
+.chase.is-royale {
+    --map-top: calc(var(--unit) * 2);
+    --map-right: calc(var(--unit) * 2);
+}
+.chase.is-royale .chase-map {
+    top: var(--map-top);
+    right: var(--map-right);
+}
+/* The count's words stand over its digits, and none of them on the other. The go comes where the words stood, clear of my truck. */
+.chase.is-royale .chase-call[data-tone="count"] {
+    top: 55%;
+    font-size: calc(var(--unit) * 15);
+}
+.chase.is-royale .chase-call[data-tone="go"] {
+    top: calc(var(--unit) * 7.5 + var(--top, 0px));
+    font-size: calc(var(--unit) * 10);
+    line-height: 1;
+    transform: none;
+}
+/* The count tells what the round is about, with no place to show yet. */
+.chase.is-royale .chase-moment[data-tone="start"] .chase-big {
+    font-size: calc(var(--unit) * 4.2);
+}
+.chase.is-royale .chase-moment[data-tone="start"] {
+    top: calc(var(--unit) * 8);
+}
+/* A dark paint sinks into the night: my row has a light edge. */
+.chase.is-dark.is-royale .chase-row.is-mine {
+    outline: calc(var(--unit) * 0.24) solid #f3ead9;
+    outline-offset: calc(var(--unit) * -0.24);
+}
+.chase.is-dark.is-royale .chase-head-funnel path:first-child {
+    stroke-width: 7;
+}
+/* While the match fills there is no round yet: the wait has its own line, and the keys and the names stay. */
+.chase.is-warm :is(.chase-clock, .chase-plate, .chase-board, .chase-map, .chase-flag, .chase-state, .chase-line, .chase-run, .chase-moment, .chase-call, .chase-way, .chase-find) {
+    display: none !important;
+}
+/* The name of a truck that winds up stands on its paint: a dark one takes light letters. */
+.chase-tag.is-dim.is-winding .chase-tag-name {
+    color: #f3ead9;
+}
+/* A whole line of words, not a number. */
+.chase.is-royale .chase-call[data-tone="left"] {
+    font-size: calc(var(--unit) * 5);
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+}
+/* What is said there while I score nothing belongs to the line, also where my truck is behind it. */
+.chase.is-royale .chase-state[data-rank="0"] .chase-state-name:not(:empty) {
+    padding: calc(var(--unit) * 0.3) calc(var(--unit) * 0.7);
+    font-size: max(0.75rem, calc(var(--unit) * 2.1));
+    background: rgb(10 12 12 / 72%);
+    filter: none;
+}
+/* What a place is worth is read over grass and night, whoever's paint holds it. */
+.chase.is-royale .chase-line-times {
+    color: #f3ead9;
+}
+.chase.is-royale .chase-line[data-lit="1"] [data-times="1"] .chase-line-times,
+.chase.is-royale .chase-line[data-lit="2"] [data-times="2"] .chase-line-times,
+.chase.is-royale .chase-line[data-lit="3"] [data-times="3"] .chase-line-times {
+    color: #ffc46b;
+}
+/* Read over pale wheat as well: the letters have a dark edge, and what is not lit is less faint. */
+.chase.is-royale :is(.chase-tool-label, .chase-line-times) {
+    text-shadow: 0 0 2px #080a0a, 0 0 2px #080a0a, 0 0 3px #080a0a, 0 0 5px rgb(8 10 10 / 80%);
+}
+.chase.is-royale .chase-line-times {
+    opacity: 0.88;
+}
+/* My block ends over what the place is worth. */
+.chase.is-royale .chase-pip.is-mine {
+    height: calc(var(--unit) * 2.6);
+    transform: translateY(-61%);
+}
+.chase.is-royale .chase-tool {
+    opacity: 0.85;
+}
+.chase.is-royale .chase-tool.is-ready {
+    opacity: 1;
+}
+/* Somebody I came with: two heads beside their points. */
+.chase {
+    --friends: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 48' fill='%23fff'%3E%3Ccircle cx='23' cy='13' r='11'/%3E%3Cpath d='M2 46 Q2 27 23 27 Q44 27 44 46Z'/%3E%3Cpath d='M38 3 A10 10 0 1 1 38 23 Q42 13 38 3Z M43 27 Q62 27 62 46 L50 46 Q50 34 43 27Z'/%3E%3C/svg%3E");
+}
+.chase.is-royale .chase-row.is-friend .chase-row-rate {
+    display: block;
+    width: calc(var(--unit) * 1.9);
+    mask: var(--friends) center / contain no-repeat;
+}
+/* A friend's name has the board's mark for one, as it stands however far they are. */
+.chase-tag.is-friend::before {
+    content: "";
+    position: absolute;
+    right: calc(100% + var(--unit) * 0.35);
+    top: calc(var(--unit) * 0.2);
+    width: calc(var(--unit) * 1.7);
+    height: calc(var(--unit) * 1.5);
+    background: currentcolor;
+    mask: var(--friends) center / contain no-repeat;
+}
+/* A bar as dark as the board behind it has a light edge at the end. */
+.chase.is-royale .chase-over-bar.is-dark {
+    box-shadow: inset 0 0 0 calc(var(--unit) * 0.2) #f3ead9;
+}

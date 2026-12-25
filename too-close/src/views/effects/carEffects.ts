@@ -3,45 +3,80 @@ import { halfLong, halfWide, out, readDepth } from "../../car/bodies";
 import { CarMode, slam } from "../../car/drive";
 import { isSamePress } from "../../car/trucks";
 import { isOnRoad, readHeight } from "../../world/land";
-import { knocks, lampsOut, losses, readBentCorner, readBody, readBodyName, readHop } from "../car/carsView";
+import { knocks, lampsOut, losses, mended, readBentCorner, readBody, readBodyName, readHop, readTruck, shakeOff, sheds } from "../car/carsView";
+import { isSold, mouthOf, readShell, soldTrucks } from "../car/trucks";
+import { isDriven, sizes } from "../car/gear";
+import { leaves, readRaise, shareRaise } from "../car/farCars";
 import { readPaint } from "../car/paints";
+import { drawing } from "../level";
+import { winnerStage } from "../camera/winner";
 import { shown, type ShownCar } from "../scene";
 import { sight } from "../sight";
-import { blowInSight, keptInSight, particleClock, puff, puffs, sparks } from "./particles";
+import { blowInSight, keptInSight, particleClock, puff, puffs, spark, sparks } from "./particles";
+import { readBurnAt } from "../storm/fire";
 import { emit, ChaseEvent } from "../events";
 import { stepGouges, strikeGround } from "./gouge";
 import { pipes, readBoost } from "./boost";
 import { grains, lightSeam, stepGrind } from "./grind";
 import { readSlide, stepSkids } from "./skid";
-import { burstGround, chipOff, digIn, drawAlong, kickGround, knockLoose, loseLamp, loseLoad, loseSide, readUnder, rubTire, slideOff, sootFrom, stepSoil, tearGround, tearOpen, throwSheet, trailWheel } from "./soil";
+import { burstGround, chipOff, digIn, drawAlong, hideLoad, kickGround, knockLoose, loseLamp, loseLoad, loseSide, readUnder, rubTire, slideOff, smokeFrom, sootFrom, stepSoil, tearGround, tearOpen, throwLoose, throwSheet, trailWheel } from "./soil";
 
 //  What the cars throw up, and the marks of one car acting on another.
 
 const at = new Vector3();
 const back = new Vector3();
+const ahead = new Vector3();
 const side = new Vector3();
-const seen = new WeakMap<ShownCar, { isRolling: boolean; mode: number; shovedAge: number; slamAge: number; debt: number; torn: number; rush: number; slid: number; isTumbling: boolean; hitSeen: number; honkedAt: number; paint: number; body: number }>();
+const seen = new WeakMap<ShownCar, { isRolling: boolean; mode: number; shovedAge: number; slamAge: number; debt: number; torn: number; rush: number; slid: number; isTumbling: boolean; hitSeen: number; honkedAt: number; paint: number; body: number; shell: string | undefined }>();
 const paint = new Color();
+const even = [1, 1, 1] as const;
 const any = (spread: number) => (Math.random() - 0.5) * 2 * spread;
 
 const drag = { x: 0, y: 0, z: 0 };
+/** The share of its dust that each truck raises on a phone: far ones little or none, and all of them no more than a few do (farCars.ts). */
+const raises = new Map<ShownCar, number>();
+const others: { car: ShownCar; reach: number; share: number }[] = [];
+function shareDust() {
+    raises.clear();
+    const { camera } = sight;
+    if (!leaves.out || !drawing.isBare || !camera) return;
+    camera.getWorldDirection(ahead);
+    others.length = 0;
+    for (const car of shown.cars) {
+        //  One that raises none takes nothing from the others.
+        if (car === shown.mine || car.mode !== CarMode.Ground) continue;
+        at.copy(car.position).sub(camera.position);
+        const reach = at.length();
+        others.push({ car, reach, share: readRaise(reach, at.dot(ahead)) });
+    }
+    shareRaise(others);
+    for (const { car, share } of others) raises.set(car, share);
+}
+const readShare = (car: ShownCar) => raises.get(car) ?? 1;
+/** What the others raise lies between them and the one who looks for them, so they raise less. */
+const readRaised = (car: ShownCar) => (car === shown.mine ? 1 : 0.5 * readShare(car));
+
 function wheelDust(car: ShownCar, debt: number) {
     const pace = Math.hypot(car.velocity.x, car.velocity.z);
     if (car.mode !== CarMode.Ground || pace < 5) return debt;
     const isPaved = isOnRoad(car.position.x, car.position.z);
     const slide = Math.min(1, Math.abs(car.slide) / 9);
-    const rate = (isPaved ? 48 : 34) * Math.min(1, pace / 30) * (1 + readBoost(car.entity).power * 0.9) + slide * 40;
-    debt += rate * shown.delta;
+    const boost = readBoost(car.entity).power;
+    //  The air is full of it already near the storm, and the ground there is loose.
+    const near = isPaved ? 0 : Math.min(1, Math.max(0, 1.5 - car.distance / 80));
+    const rate = (isPaved ? 48 : 34 * (1 + near * 0.3)) * Math.min(1, pace / 30) * (1 + boost * 0.9) + slide * 40;
+    debt += rate * readRaised(car) * shown.delta;
     back.set(Math.sin(car.yaw), 0, Math.cos(car.yaw));
     side.set(Math.cos(car.yaw), 0, -Math.sin(car.yaw));
-    const ground = readUnder(car.position.x, car.position.z);
     //  What it throws goes aside in a slide, off the tires' leading edge.
     drag.x = car.velocity.x + side.x * Math.sign(car.slide) * slide * 7;
     drag.z = car.velocity.z + side.z * Math.sign(car.slide) * slide * 7;
+    if (debt < 1) return debt;
+    const ground = readUnder(car.position.x, car.position.z);
     while (debt >= 1) {
         debt--;
         at.copy(car.position).addScaledVector(back, 1.5 + any(0.2)).addScaledVector(side, Math.random() < 0.5 ? -0.85 : 0.85);
-        trailWheel(at.x, readHeight(at.x, at.z), at.z, drag, slide, ground);
+        trailWheel(at.x, readHeight(at.x, at.z), at.z, drag, isPaved ? slide : Math.min(1, slide + boost * 0.7 + near * 0.2), ground);
     }
     return debt;
 }
@@ -56,7 +91,7 @@ function wheelTear(car: ShownCar, debt: number) {
     const slides = Math.max(Math.min(1, Math.max(0, (Math.abs(car.slide) - 2.5) / 9)), car.isDrifting ? 0.6 : 0);
     const push = readBoost(car.entity).power * 0.42;
     const much = Math.max(fell, slides * 0.75, push);
-    debt += (much * 130 + fell * 130 + Math.max(0, pace - 14) * 0.35) * shown.delta;
+    debt += (much * 130 + fell * 130 + Math.max(0, pace - 14) * 0.35) * readShare(car) * shown.delta;
     if (debt < 1) return debt;
     const c = Math.cos(car.yaw);
     const s = Math.sin(car.yaw);
@@ -74,6 +109,23 @@ function wheelTear(car: ShownCar, debt: number) {
         tearGround(car.position.x + c * across + s * along, car.position.y, car.position.z - s * across + c * along, drag, Math.max(0.2, much), ground);
     }
     return debt;
+}
+
+/** A truck on burning ground stirs it: embers fly up behind its wheels. */
+function stirEmbers(car: ShownCar) {
+    const { position, velocity, yaw } = car;
+    const pace = Math.hypot(velocity.x, velocity.z);
+    if (car.mode !== CarMode.Ground || pace < 2 || readBurnAt(position.x, position.z) < 0) return;
+    for (let owes = shown.delta * (30 + pace * 9); owes > 0; owes--) {
+        if (Math.random() > owes) break;
+        const [across, along] = [Math.random() < 0.5 ? -0.9 : 0.9, Math.random() < 0.3 ? -1.3 : 1.4];
+        const heat = Math.random();
+        spark(
+            position.x + Math.cos(yaw) * across + Math.sin(yaw) * along + any(0.5), position.y + 0.15, position.z - Math.sin(yaw) * across + Math.cos(yaw) * along + any(0.5),
+            velocity.x * 0.35 + any(4), 1.5 + Math.random() * 4.5, velocity.z * 0.35 + any(4),
+            0.4 + Math.random() * 0.7, 0.5 + Math.random() * 0.9, 3 + heat * 3, 0.6 + heat * 1.6, 0.05 + heat * 0.2,
+        );
+    }
 }
 
 /** Steel on tar: sparks that fan out low along the way it slides. */
@@ -138,6 +190,13 @@ function boostRush(car: ShownCar, debt: number) {
             digIn(at.x, readHeight(at.x, at.z), at.z, car.velocity, back, { x: side.x * Math.sign(across), z: side.z * Math.sign(across) }, ground);
         }
     }
+    //  A chimney the funnel took puffs no more.
+    const truck = readBodyName(car) ? readTruck(car) : undefined;
+    const smoke = truck && mouthOf(truck, car.isMine && isDriven(car));
+    if (smoke && Math.random() < shown.delta * (burn.isPressed ? 400 : burn.power * 26)) {
+        mount.set(...smoke).applyMatrix4(body);
+        smokeFrom(mount.x, mount.y, mount.z, car.velocity, burn.isPressed ? 1 : 0.4);
+    }
     debt += shown.delta * burn.power * 78;
     while (debt >= 1) {
         debt--;
@@ -150,7 +209,7 @@ function boostRush(car: ShownCar, debt: number) {
         } else if (pick < 0.32) {
             mount.set(x, y, z + 0.9).applyMatrix4(body);
             sootFrom(mount.x, mount.y, mount.z, car.velocity, back, 0.45);
-        } else if (isDown) {
+        } else if (isDown && Math.random() < readRaised(car)) {
             const which = Math.random() < 0.5 ? -1 : 1;
             at.copy(car.position).addScaledVector(side, which * 1.02).addScaledVector(back, 0.4 + any(1.6));
             intoWheel.x = car.velocity.x * 0.87 + side.x * which * (1.2 + Math.random() * 2);
@@ -275,6 +334,8 @@ function slamBurst(car: ShownCar) {
     paint.set(readPaint(car.paint));
     chipOff(seam.x, seam.y + 0.75, seam.z, car.velocity, seam, [paint.r, paint.g, paint.b]);
     tearOpen(readBodyName(car), car, seam, [paint.r, paint.g, paint.b]);
+    const off = shakeOff(car);
+    if (off) throwLoose(`${off}.bit`, sizes[off][0], car.position, car.velocity, 6.5, even);
     knockLoose(seam, seam.y, car.velocity, car);
     knockLoose(seam, seam.y, from.velocity, from);
     kickGround(car, seam, 1);
@@ -339,15 +400,18 @@ export function stepCarEffects() {
     particleClock.value += shown.delta;
     if (shown.mine) keptInSight.value.copy(shown.mine.position).setY(shown.mine.position.y + 0.8);
     openBlow();
+    shareDust();
     for (const car of shown.cars) {
+        //  Not drawn in the winner's picture: no dust comes from nowhere.
+        if (winnerStage.isUp && winnerStage.cleared.has(car.seat)) continue;
         let was = seen.get(car);
         if (!was) {
-            was = { isTumbling: false, isRolling: false, mode: car.mode, shovedAge: 99, slamAge: 99, debt: 0, torn: 0, rush: 0, slid: 0, hitSeen: 99, honkedAt: car.honkedAt, paint: car.paint, body: car.body };
+            was = { isTumbling: false, isRolling: false, mode: car.mode, shovedAge: 99, slamAge: 99, debt: 0, torn: 0, rush: 0, slid: 0, hitSeen: 99, honkedAt: car.honkedAt, paint: car.paint, body: car.body, shell: readShell(car) };
             seen.set(car, was);
         }
         was.debt = wheelDust(car, was.debt);
         was.torn = wheelTear(car, was.torn);
-        was.slid += readSlide(car) * shown.delta * 150;
+        was.slid += readSlide(car) * (isOnRoad(car.position.x, car.position.z) ? 1 : readRaised(car)) * shown.delta * 150;
         for (; was.slid >= 1; was.slid--) {
             const along = Math.random() * shown.delta;
             at.set(car.position.x - car.velocity.x * along, 0, car.position.z - car.velocity.z * along)
@@ -357,6 +421,7 @@ export function stepCarEffects() {
         }
         was.rush = boostRush(car, was.rush);
         limp(car);
+        stirEmbers(car);
         //  Word of a blow comes late: what is seen counts from its first picture.
         was.hitSeen += shown.delta;
         if (car.shovedAge >= 0 && car.shovedAge < 0.5 && was.shovedAge > car.shovedAge + 0.05) {
@@ -385,13 +450,24 @@ export function stepCarEffects() {
                 lightSeam(seam.x, seam.y + 0.75, seam.z, seam.bx, seam.bz, seam.long, Math.min(2.6, car.contactSpeed * 0.2), true);
             }
         }
+        //  Against a wall that stands: sparks along it and a burst of its dust.
+        if (car.wallAge === 0 && car.isWall && car.wallSpeed > 3) {
+            const { x: px, y: py, z: pz } = car.position;
+            const along = Math.abs(car.wallX * Math.sin(car.yaw) + car.wallZ * Math.cos(car.yaw));
+            const reach = halfLong * along + halfWide * Math.sqrt(Math.max(0, 1 - along * along));
+            Object.assign(seam, { x: px + car.wallX * reach, y: py, z: pz + car.wallZ * reach, nx: -car.wallX, nz: -car.wallZ, bx: -car.wallZ, bz: car.wallX, long: 0.9 });
+            grind(car, Math.min(34, Math.round(car.wallSpeed * 1.8)));
+            for (let each = 0; each < Math.min(12, car.wallSpeed * 0.6); each++) puff(seam.x + any(0.9), py + 0.3 + Math.random() * 1.6, seam.z + any(0.9), seam.nx * 3 + any(4), 1 + Math.random() * 3, seam.nz * 3 + any(4), 0.8 + Math.random() * 0.9, 2.4, 0.4, 0.3, 1.2);
+        }
         if (car.honkedAt > was.honkedAt && !isSamePress(car.honkedAt, was.honkedAt)) {
             was.honkedAt = car.honkedAt;
             if (car.honkAge < 1) emit({ kind: ChaseEvent.Honked, seat: car.seat, by: car.seat });
         }
-        if (car.paint !== was.paint || car.body !== was.body) {
+        const shell = readShell(car);
+        if (car.paint !== was.paint || car.body !== was.body || shell !== was.shell) {
             was.paint = car.paint;
             was.body = car.body;
+            was.shell = shell;
             emit({ kind: ChaseEvent.Changed, seat: car.seat, by: car.seat });
         }
         if (car.slamAge < slam.windUp && was.slamAge > car.slamAge + 0.05)
@@ -436,14 +512,32 @@ export function stepCarEffects() {
         was.slamAge = car.slamAge;
     }
     //  The moment a car meets the ground, at the spot it does.
-    for (const { car, x, y, z, hard, lost } of knocks) {
+    for (const { car, x, y, z, hard, lost, gear, hasBit, shed } of knocks) {
         burstGround(x, y, z, car.velocity, hard);
         if (car.isMine && hard > 0.35) fellAge = 0;
         strikeGround(car, hard);
         if (hard > 0.35 && isOnRoad(x, z)) scrape(x, y, z, car, 110 * hard, 9);
         if (lost) loseLoad(lost, car.position.x, car.position.y, car.position.z, car.velocity);
+        paint.set(readPaint(car.paint));
+        if (isSold(lost)) {
+            const { top, thrown, sheds: parts } = soldTrucks[lost];
+            const own = [paint.r, paint.g, paint.b] as const;
+            if (parts) for (const [kind] of parts.slice(shed)) throwLoose(`${lost}.${kind}`, 1, car.position, car.velocity, 6, own);
+            else if (top) throwLoose(`${lost}.top`, 1, car.position, car.velocity, 7, own);
+            for (const [kind, count] of Object.entries(thrown.counts)) for (let each = 0; each < count; each++) throwLoose(`${lost}.${kind}`, 1, car.position, car.velocity, 4 + Math.random() * 5, own);
+        }
+        if (!gear) continue;
+        throwLoose(`${gear}.whole`, sizes[gear][0], car.position, car.velocity, 7, gear === "dancer" ? [paint.r, paint.g, paint.b] : even);
+        if (hasBit) throwLoose(`${gear}.bit`, sizes[gear][0], car.position, car.velocity, 9, even);
     }
     knocks.length = 0;
+    for (const car of mended) hideLoad(car);
+    mended.length = 0;
+    for (const { car, kind } of sheds) {
+        paint.set(readPaint(car.paint));
+        throwLoose(kind, 1, car.position, car.velocity, 3, [paint.r, paint.g, paint.b]);
+    }
+    sheds.length = 0;
     for (const { car, side, isPane } of losses) loseSide(car, side, isPane);
     losses.length = 0;
     for (const { car, corner } of lampsOut) loseLamp(car, corner);

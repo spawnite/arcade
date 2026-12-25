@@ -5,12 +5,16 @@ import { withAir, withPlainAir } from "../air";
 import { readReflectedSky } from "../sky";
 import { stormUniforms } from "../storm/atmosphere";
 import { readStormNoise } from "../storm/noise";
-import { readStroke, ringUniforms } from "../storm/ring";
+import { readBurningLand } from "../storm/fire";
+import { readFootAway, readRings } from "../storm/near";
+import { canBeMany } from "../storm/storms";
 import { readNear, readTint, readWay } from "./fieldMap";
 import { readGroundNormal, readHeightNode, readRoadOff } from "./heightNodes";
 import { readScar } from "./scar";
 import { readFurrowWhere, readHeave } from "./soil";
 import { Ground, readGroundDetail, readGroundScan } from "./scans";
+import { readBared, readPale } from "./pale";
+import { paintBareRuts, paintRuts, readBareRuts, readRuts } from "./ruts";
 import { readTracks } from "./tracks";
 
 const hash = /*@__PURE__*/ Fn(([p]: [any]) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)));
@@ -170,9 +174,14 @@ function paintBare(sheet: { inset: number; drop: number; reach: number }, inner:
     const crop = way.x;
     const isHay = byCrop(crop, [0, 0, 0, 0, 1, 0]);
     const isStubble = byCrop(crop, [0, 0, 0, 0, 0, 1]);
-    const field = smoothstep(-0.3, 0.45, near.x.add(readStray(fine.r))).toVar() as any;
+    //  Its border shows where a car laid the grass over it, so it is ragged.
+    const field = smoothstep(-0.3, 0.45, near.x.add(readStray(fine.r)).add(fine.b.sub(0.5).mul(2.4))).toVar() as any;
     const layer = field.greaterThan(0.5).select(byCrop(crop, [Ground.Turf, Ground.Straw, Ground.Soil, Ground.Soil, Ground.Straw, Ground.Straw]), float(Ground.Turf)) as any;
-    const scan = mix(vec3(1), readGroundScan(p.div(2.3), road.lessThan(roadHalf).select(float(Ground.Asphalt), layer)) as any, smoothstep(160, 15, far).mul(0.75)) as any;
+    const isCut = max(isHay, isStubble).mul(field) as any;
+    const ruts = isClose ? readBareRuts(p, fine.g, fine.b, far) : undefined;
+    const bared = readBared(isCut, isHay, fine.b, fine.g).toVar() as any;
+    const shownLayer = (ruts ? ruts.isOpen.or(bared.greaterThan(0.5)) : bared.greaterThan(0.5)).select(float(Ground.Soil), layer) as any;
+    const scan = mix(vec3(1), readGroundScan(p.div(2.3), road.lessThan(roadHalf).select(float(Ground.Asphalt), shownLayer)) as any, smoothstep(160, 15, far).mul(0.75)) as any;
 
     //  Rows: what the eye reads its own speed by.
     const { across } = readRows(p, near, way);
@@ -186,6 +195,7 @@ function paintBare(sheet: { inset: number; drop: number; reach: number }, inner:
     let grown: any = mix(tint.xyz, vec3(0.37, 0.275, 0.11), isHay.mul(crest).mul(0.5));
     grown = mix(grown, vec3(0.4, 0.31, 0.165), isStubble.mul(readSwath(across, fine.r).x).mul(0.4));
     grown = grown.mul(shown.mul(crest.sub(0.62)).mul(1.5).add(1)).mul(back.add(1));
+    grown = mix(grown, vec3(0.165, 0.112, 0.068), bared.mul(0.6)).mul(mix(float(1), readPale(p, sunFlat, far, fine, broad, vast), isCut));
     //  Wild ground: gold in drifts, green in the low.
     const wild = mix(vec3(0.042, 0.058, 0.021), mix(vec3(0.074, 0.076, 0.032), vec3(0.2, 0.156, 0.075), smoothstep(0.34, 0.6, broad)), smoothstep(3, 15, near.z.add(fine.r.mul(5)))) as any;
     let land: any = mix(wild, grown, field).mul(fine.r.sub(0.5).mul(0.9).add(1)).mul(mix(float(1.06), float(0.76), smoothstep(0.62, 0.36, vast.mul(0.7).add(broad.mul(0.3)))));
@@ -199,10 +209,12 @@ function paintBare(sheet: { inset: number; drop: number; reach: number }, inner:
 
     //  Where the funnel has been, and where it stands.
     const scarred = (isClose ? varying(readScar(flat) as any) : readScar(p)) as any;
-    const fromFoot = length(p.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y))) as any;
+    const fromFoot = readFootAway(p);
     const pressed = smoothstep(38, 21, fromFoot.add(broad.sub(0.5).mul(22))) as any;
     const torn = max(smoothstep(0.15, 0.6, scarred.add(fine.r.sub(0.5).mul(0.75)).mul(step(0.02, scarred))), pressed.mul(0.9)).toVar() as any;
     land = mix(land, mix(vec3(0.05, 0.034, 0.0235), vec3(0.108, 0.076, 0.052), smoothstep(0.3, 0.7, fine.g)), torn);
+
+    if (ruts) land = paintBareRuts(land, ruts, mix(vec3(0.105, 0.073, 0.046), vec3(0.058, 0.039, 0.026), byCrop(crop, [0.8, 0, 0.9, 1, 0.1, 0])), fine.b);
 
     const isRoadZ = off.x.lessThan(off.y);
     const side = isRoadZ.select(off.x, off.y) as any;
@@ -219,12 +231,20 @@ function paintBare(sheet: { inset: number; drop: number; reach: number }, inner:
     const upright = sunFlat.mul(smoothstep(0.35, -0.75, dot(eyeFlat, sunFlat)).mul(mix(float(0.16), float(0.42), smoothstep(0.08, 0.5, mix(float(0.5), tint.w, field)))).mul(paved.oneMinus()).mul(torn.oneMinus())) as any;
     material.normalNode = transformNormalToView(normalize(vec3(slope.x.add(upright.x), 1, slope.y.add(upright.y))));
     //  The line the funnel takes a car over.
-    const fromRing = fromFoot.sub(ringUniforms.radius);
-    const line = smoothstep(1.1, 0.25, abs(fromRing)).mul(readStroke(p) as any);
-    const glow = smoothstep(-9, 0, fromRing).mul(smoothstep(0.4, 0, fromRing)).mul(0.08).add(smoothstep(2.6, 0, abs(fromRing)).mul(0.1));
-    material.emissiveNode = (ringUniforms.color as any).mul(line.mul(1.05).add(glow)).mul(ringUniforms.strength);
+    material.emissiveNode = readRings(p, drawRing);
+    if (canBeMany) {
+        const burning = readBurningLand(p, away.div(far), fine.r, fine.g, stormUniforms.seconds, true, float(0), scan.g.mul(0.5), far).toVar() as any;
+        material.colorNode = (material.colorNode as any).mul(burning.w);
+        material.emissiveNode = (material.emissiveNode as any).mul(burning.w).add(burning.xyz);
+    }
     return withPlainAir(material);
 }
+
+/** The line on the ground, `out` metres outside it, and the light it throws in. */
+const drawRing = (out: any, stroke: any): any => {
+    const glow = smoothstep(-9, 0, out).mul(smoothstep(0.4, 0, out)).mul(0.08).add(smoothstep(2.6, 0, abs(out)).mul(0.1));
+    return smoothstep(1.1, 0.25, abs(out)).mul(stroke).mul(1.05).add(glow);
+};
 
 export function createLand(isBare: boolean) {
     const group = new Group();
@@ -273,7 +293,12 @@ export function createLand(isBare: boolean) {
         const field = smoothstep(-0.3, 0.45, near.x.add(grit.r.sub(0.5).mul(1.6)).add(readStray(fine.r))).toVar() as any;
 
         //  The scans, near and at a second size so no tile shows.
-        const layer = field.greaterThan(0.5).select(byCrop(crop, [Ground.Turf, Ground.Straw, Ground.Soil, Ground.Soil, Ground.Straw, Ground.Straw]), float(Ground.Turf)) as any;
+        const isCut = max(isHay, isStubble).mul(field) as any;
+        const isTilled = isPlowed.mul(field).toVar() as any;
+        const ruts = readRuts(p, fine.g, grit.r, far, isClose, isTilled);
+        const grownOn = field.greaterThan(0.5).select(byCrop(crop, [Ground.Turf, Ground.Straw, Ground.Soil, Ground.Soil, Ground.Straw, Ground.Straw]), float(Ground.Turf)) as any;
+        const bared = readBared(isCut, isHay, fine.b, grit.b).toVar() as any;
+        const layer = ruts.isOpen.or(bared.greaterThan(0.5)).select(float(Ground.Soil), grownOn) as any;
         const turned = vec2(p.x.mul(0.8).add(p.y.mul(0.6)), p.y.mul(0.8).sub(p.x.mul(0.6)));
         const wideScan = readGroundScan(turned.div(11.3), layer).mul(0.6).add(0.4) as any;
         const scan = isClose ? (readGroundScan(p.div(2.3), layer) as any).mul(wideScan) : wideScan;
@@ -339,6 +364,7 @@ export function createLand(isBare: boolean) {
         const tops = fine.r.sub(texture3D(noise, vec3(p.x.add(sunFlat.x.mul(0.5)).div(7.3), 0.2, p.y.add(sunFlat.y.mul(0.5)).div(7.3))).r);
         const near01 = smoothstep(380, 50, far).mul(0.75).add(0.25);
         grown = grown.mul(tops.mul(near01).mul(1.5).mul(isPasture.mul(0.22).add(isWheat.mul(0.7)).add(0.12)).add(1));
+        grown = mix(grown, vec3(0.165, 0.112, 0.068), bared.mul(0.6)).mul(mix(float(1), readPale(p, sunFlat, far, fine, broad, vast.g), isCut));
         const wild = (readWildTint(p, near.z) as any).mul(tops.mul(near01).mul(1.1).add(1));
         let land: any = mix(wild, grown, field).mul(grain);
         //  Nobody mows a border: from afar it is a dark weedy line.
@@ -373,8 +399,7 @@ export function createLand(isBare: boolean) {
         //  Where the funnel has been: turned earth, wet in the low of it.
         const scarred = readScar(p) as any;
         const scar = smoothstep(0.22, 0.62, scarred.add(fine.r.sub(0.5).mul(0.75)).add(grit.r.sub(0.5).mul(0.3))).mul(step(0.02, scarred));
-        const toFoot = p.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y));
-        const fromFoot = length(toFoot) as any;
+        const fromFoot = readFootAway(p);
         const pressed = smoothstep(38, 21, fromFoot.add(broad.sub(0.5).mul(22)).add(fine.r.sub(0.5).mul(8)));
         const earth = readFurrowWhere(p, max(scar, pressed)).toVar() as any;
         const isHigh = earth.x as any;
@@ -393,8 +418,8 @@ export function createLand(isBare: boolean) {
         const torn = max(scar, pressed.mul(0.85)).toVar() as any;
         //  The storm stands on it: the light is gone right under the foot.
         land = land.mul(mix(float(0.3), float(1), smoothstep(15, 33, fromFoot.add(grit.r.sub(0.5).mul(5)))));
-        const tracks = readTracks(p) as any;
-        land = mix(land, mix(vec3(0.06, 0.041, 0.027), vec3(0.1, 0.07, 0.044), grit.r).mul(mud), tracks.mul(mix(float(0.4), float(0.78), smoothstep(150, 30, far))));
+        const under = mix(vec3(0.15, 0.104, 0.066), vec3(0.062, 0.042, 0.027), byCrop(crop, [0.8, 0, 0.9, 1, 0.1, 0])).mul(broad.mul(0.5).add(0.85)).mul(grain) as any;
+        land = paintRuts(land, ruts, under, mix(float(0.5), byCrop(crop, [0.35, 0.6, 1, 1, 0.45, 0.7]), field), fine.g, grit.r);
 
         //  The road: tar with its scan's own cracks, sealed and patched, its
         //  edge broken off, water in the wheel lines.
@@ -463,16 +488,17 @@ export function createLand(isBare: boolean) {
         const shine = max(max(wet, still), soaked) as any;
         material.colorNode = mix(color.mul(shine.mul(0.42).oneMinus()), vec3(0.018, 0.017, 0.014), still.mul(0.8).mul(depth));
 
-        const landBump = mix(mix(detail.xy.mul(0.55), mudDetail.xy.mul(0.2), torn), tarDetail.xy.mul(0.7), paved) as any;
-        const bump = landBump.mul(close).mul(still.oneMinus()) as any;
-        const relief = sunFlat.mul(rowSlope.negate().mul(torn.oneMinus()).mul(paved.oneMinus()).mul(yard.max(isLane).oneMinus())) as any;
+        const landBump = mix(mix(detail.xy.mul(isCut.mul(isHay.mul(-0.25).add(0.4)).add(0.55)), mudDetail.xy.mul(0.2), torn), tarDetail.xy.mul(0.7), paved) as any;
+        const bump = landBump.mul(ruts.floor.mul(ruts.fresh).mul(isTilled.mul(0.2).add(0.72)).oneMinus()).mul(close).mul(still.oneMinus()) as any;
+        const relief = sunFlat.mul(ruts.floor.mul(ruts.fresh).mul(0.8).oneMinus()).mul(rowSlope.negate().mul(torn.oneMinus()).mul(paved.oneMinus()).mul(yard.max(isLane).oneMinus())) as any;
         //  A crop stands up to the low sun: seen from the sun's side it is lit
         //  like a wall, and seen against it, from its shaded back.
         const isAwayFromSun = smoothstep(0.35, -0.75, dot(eyeFlat, sunFlat)) as any;
         const upright = isAwayFromSun.mul(mix(float(0.16), float(0.42), smoothstep(0.08, 0.5, mix(float(0.5), tint.w, field)))).mul(paved.oneMinus()) as any;
         const facedSun = sunFlat.mul(upright.mul(torn.oneMinus()));
         const heaved = earth.yz.mul(torn).mul(paved.oneMinus()).mul(still.oneMinus()).mul(mix(float(0.09), float(0.31), smoothstep(90, 10, far))).mul(-1) as any;
-        material.normalNode = transformNormalToView(normalize(vec3(slope.x.add(bump.x).add(relief.x).add(facedSun.x).add(heaved.x), 1, slope.y.sub(bump.y).add(relief.y).add(facedSun.y).add(heaved.y))));
+        const rutted = ruts.slope.mul(paved.oneMinus()) as any;
+        material.normalNode = transformNormalToView(normalize(vec3(slope.x.add(bump.x).add(relief.x).add(facedSun.x).add(heaved.x).sub(rutted.x), 1, slope.y.sub(bump.y).add(relief.y).add(facedSun.y).add(heaved.y).sub(rutted.y))));
         //  Standing water is wind-shivered: its glint is wide and soft, where a
         //  smooth one would burn a hole in the road.
         const murk = max(max(mire, water), furrow).mul(paved.oneMinus()) as any;
@@ -485,10 +511,18 @@ export function createLand(isBare: boolean) {
         //  Muddy water and a creek under its banks give back less of the sky.
                 const mirrored = (readSheen as any)(readReflectedSky(reflect(eye, wetNormal), float(0)).mul(mirror)).mul(mix(vec3(1), vec3(0.5, 0.43, 0.36), murk));
         //  The line the funnel takes a car over.
-        const fromRing = fromFoot.sub(ringUniforms.radius);
-        const line = smoothstep(1.1, 0.25, abs(fromRing)).mul(readStroke(p) as any);
-        const glow = smoothstep(-9, 0, fromRing).mul(smoothstep(0.4, 0, fromRing)).mul(0.08).add(smoothstep(2.6, 0, abs(fromRing)).mul(0.1));
-        material.emissiveNode = mirrored.add((ringUniforms.color as any).mul(line.mul(1.05).add(glow)).mul(ringUniforms.strength));
+        material.emissiveNode = mirrored.add(readRings(p, drawRing));
+        if (canBeMany && !isBare) {
+            const burning = readBurningLand(p, eye, fine.r, grit.r, stormUniforms.seconds, false, level === 0 ? varying(heave) : float(0), detail.z, far).toVar() as any;
+            //  Char has no color of its own, or the storm's light makes it red.
+            material.colorNode = mix(vec3(dot(material.colorNode as any, vec3(0.3, 0.6, 0.1))), material.colorNode as any, burning.w).mul(burning.w);
+            //  Char and fire give back no sky.
+            material.roughnessNode = mix(float(1), material.roughnessNode as any, burning.w);
+            material.aoNode = burning.w;
+            //  Soot gives back no light: it faces down, or the burning storm runs red over it.
+            material.normalNode = mix(transformNormalToView(vec3(0, -1, 0)), material.normalNode as any, burning.w);
+            material.emissiveNode = (material.emissiveNode as any).mul(burning.w).add(burning.xyz);
+        }
         void along;
         withAir(material);
         return material;

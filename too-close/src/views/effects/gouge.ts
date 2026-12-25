@@ -6,8 +6,7 @@ import { abs, attribute, cameraViewMatrix, float, length, mix, normalView, posit
 import { withAir } from "../air";
 import { readDrawn } from "../car/ride";
 import type { ShownCar } from "../scene";
-import { stormUniforms } from "../storm/atmosphere";
-import { ringUniforms } from "../storm/ring";
+import { readRings } from "../storm/near";
 import { readUnder } from "./soil";
 import { often } from "./send";
 
@@ -53,9 +52,8 @@ export function makeBroken(color: Any, share: Any) {
     material.colorNode = (color as Any).mul(readGroundScan(flat.div(1.7), mud)).mul(mix(float(0.28), float(0.95), smoothstep(0.2, 0.75, clods))).mul(readSunbreak(flat));
     const slope = fine.xy.mul(0.6).add(broad.xy.mul(0.5)) as Any;
     material.normalNode = (normalView as Any).add((cameraViewMatrix as Any).mul(vec4(slope.x, 0, slope.y.negate(), 0)).xyz).normalize();
-    const fromRing = length(flat.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y))).sub(ringUniforms.radius) as Any;
-    const glow = smoothstep(1, 0.2, abs(fromRing)).mul(1.05).add(smoothstep(-7, 0, fromRing).mul(smoothstep(0.4, 0, fromRing)).mul(0.05)).add(smoothstep(2.6, 0, abs(fromRing)).mul(0.1)) as Any;
-    material.emissiveNode = (ringUniforms.color as Any).mul(glow).mul(ringUniforms.strength).mul(clods.mul(0.8).add(0.3));
+    const drawRing = (out: Any) => smoothstep(1, 0.2, abs(out)).mul(1.05).add(smoothstep(-7, 0, out).mul(smoothstep(0.4, 0, out)).mul(0.05)).add(smoothstep(2.6, 0, abs(out)).mul(0.1)) as Any;
+    material.emissiveNode = readRings(flat, drawRing).mul(clods.mul(0.8).add(0.3));
     //  Its edge is crumbs on the grass, never a line.
     material.opacityNode = smoothstep(0.42, 0.46, (share as Any).add(clods.sub(0.5).mul(1.1))) as Any;
     material.alphaTest = 0.5;

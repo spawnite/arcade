@@ -5,7 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { game } from "../src/game";
 import { rounds } from "../src/round/rounds";
 import { findRound, RoundPhase, RoundTrait, stormSeconds } from "../src/round/roundRecord";
-import { makeStormMoment, readStorm, storms } from "../src/storm/path";
+import { loneStorm, makeStormMoment, readStorm, seeds as allSeeds } from "../src/storm/path";
 import { makePlot, readPlot } from "../src/world/fields";
 
 /** Where the first storm goes in a room whose random stream starts at `seed`. */
@@ -15,7 +15,7 @@ const readFirst = async (seed: number) => {
     const round = findRound(room.world)!.get(RoundTrait)!;
     await room.close();
     return [20, 60, 120].map((clock) => {
-        const { x, z } = readStorm(round.seed, clock, makeStormMoment());
+        const { x, z } = readStorm(round, 0, clock, makeStormMoment());
         return [Math.round(x), Math.round(z)];
     });
 };
@@ -46,7 +46,7 @@ const readRounds = async () => {
 it("draws another storm for each round of a lobby", async () => {
     const seeds = await readRounds();
     expect(new Set(seeds).size).toBe(3);
-    for (const seed of seeds) expect(Number.isInteger(seed) && seed >= 0 && seed < storms).toBe(true);
+    for (const seed of seeds) expect(Number.isInteger(seed) && seed >= 0 && seed < allSeeds).toBe(true);
 });
 
 it("keeps the storm a recording names in every round", async () => {
@@ -60,13 +60,13 @@ it("takes every storm through a farm early, and again in the middle", () => {
     const plot = makePlot();
     const crosses = (seed: number, from: number, to: number) => {
         for (let clock = from; clock < to; clock += 0.4) {
-            readStorm(seed, clock, at);
+            readStorm({ seed, storms: [loneStorm] }, 0, clock, at);
             if (readPlot(at.x, at.z, plot).yard > 13) return true;
         }
         return false;
     };
-    //  Six that need more than 60 tries, and one in twenty of the rest.
+    //  Six that need the most tries, and one in twenty of the rest.
     const seeds = [14, 367, 516, 582, 859, 1084];
-    for (let seed = 0; seed < storms; seed += 20) seeds.push(seed);
+    for (let seed = 0; seed < allSeeds; seed += 20) seeds.push(seed);
     expect(seeds.filter((seed) => !crosses(seed, 13, 32) || !crosses(seed, 70, 140))).toEqual([]);
 });

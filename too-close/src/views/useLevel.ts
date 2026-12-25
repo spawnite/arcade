@@ -1,13 +1,14 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { QualityLevel, useActiveQualityLevel, useCoarsePointer, useLoading, useQualityLevel, useQualityStore, useWorld } from "@spawnite/engine";
-import { useMemo, useRef, useState } from "react";
+import { QualityLevel, useActiveQualityLevel, useCoarsePointer, useLoading, useQualityLevel, useQualityStore, useSettings, useWorld } from "@spawnite/engine";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { WebGPURenderer } from "three/webgpu";
-import { findRound, Line, RoundTrait } from "../round/roundRecord";
-import { film, keepHeld, keepLean, readFirst, readHeld, readLean, readLevel, rungs, sharpness, thinned, type Level } from "./level";
+import { findRound, Line, readRound, RoundPhase } from "../round/roundRecord";
+import { film, finer, keepHeld, keepLean, readFirst, readHeld, readLean, readLevel, readSharpening, rungs, sharpness, slowed, smoothEdges, thinned, type Level } from "./level";
 import { isFilm } from "./film";
 import { beat } from "./beat";
-import { createLean, createPace, createSharp } from "./pace";
+import { createLean, createPace, createSharp, createSlow } from "./pace";
 import { drawSharp, firstSharp } from "./sharp";
+import { useSmoother } from "./smoother";
 import { stage } from "./stage";
 
 //  A recording holds its level as it holds its size.
@@ -16,13 +17,16 @@ const isSteady = typeof location !== "undefined" && new URLSearchParams(location
 //  The test page (src/probe) times Minimum itself.
 const isProbe = typeof location !== "undefined" && new URLSearchParams(location.search).has("probe");
 
-//  Until it is proven on an ordinary card, Automatic is the middle, and Minimum on a phone,
-//  and only a page opened with ?find times the start line.
+//  Until it is proven on an ordinary card, only a page opened with ?find times the start line.
 const isFinding = typeof location !== "undefined" && new URLSearchParams(location.search).has("find");
 
+//  The rung this page began on, whose shaders it has, and the one it came to, in every room it goes to.
+let first: number | undefined;
+let slow: ReturnType<typeof createSlow> | undefined;
+
 /** The level this game draws its own things at: the player's own choice, or
- *  while that is Automatic the middle (Minimum on a phone), or with ?find the one this machine was
- *  found to hold on its first start line. It never changes in a round. */
+ *  while that is Automatic the one this machine begins on (level.ts), and one lower after a round
+ *  whose pictures came late (pace.ts). It never changes in a round. */
 export function useLevel(): Level {
     const world = useWorld();
     const { gl } = useThree();
@@ -33,14 +37,33 @@ export function useLevel(): Level {
     const isOurs = chosen === QualityLevel.Auto && !isSteady;
     //  What it came to on the last visit comes first.
     const isTouch = useCoarsePointer();
-    const start = useMemo(() => readFirst({ held: readHeld(), active, isTouch }), []);
+    const start = useMemo(() => (first ??= readFirst({ held: readHeld(), active: quality.getState().automatic?.level ?? active, isTouch })), []);
     const pace = useMemo(() => createPace(start), [start]);
-    const [rung, setRung] = useState(start);
+    const falling = (slow ??= createSlow(start));
+    const [rung, setRung] = useState(falling.rung);
+    useEffect(() => {
+        if (isFilm || isProbe) return;
+        const { dynamicResolutionBounds } = quality.getState();
+        quality.setState({ dynamicResolutionBounds: { ...dynamicResolutionBounds, ...readSharpening({ rung, isAutomatic: isOurs, isTouch }) } });
+    }, [quality, rung, isOurs, isTouch]);
     const seen = useRef({ at: 0, frame: 0, told: 0, sharp: 0, ratio: 0, isTiming: false });
 
     const lean = useMemo(() => createLean(!isSteady && !isProbe && readLean()), []);
     const [isLean, setLean] = useState(lean.isLean);
     if (isProbe) stage.setLean = setLean;
+    const [isAsked] = useSmoother();
+    const [tried, setTried] = useState<{ hasEdges: boolean; hasSky: boolean }>();
+    if (isProbe) stage.setSmooth = setTried;
+    //  A phone that had to be drawn leaner has nothing to spare for it.
+    const isSmooth = isTouch && isAsked && !isLean && !isFilm;
+    const hasEdges = tried?.hasEdges ?? isSmooth;
+    const hasSky = tried?.hasSky ?? isSmooth;
+    useEffect(() => {
+        const { levels } = quality.getState();
+        const least = levels[QualityLevel.Minimum];
+        const multisampling = hasEdges ? smoothEdges : 0;
+        if (least.multisampling !== multisampling) quality.setState({ levels: { ...levels, [QualityLevel.Minimum]: { ...least, multisampling } } });
+    }, [quality, hasEdges]);
     const sharp = useMemo(() => createSharp(firstSharp, sharpness.length - 1), []);
     const leanSeen = useRef(0);
     useFrame(() => {
@@ -53,10 +76,27 @@ export function useLevel(): Level {
         if (sharp.step !== was) drawSharp(quality, sharp.step);
         //  Fewer dots come first, and what is drawn only then.
         if (isLean || !sharp.isSpent) return;
-        lean.step(took, findRound(world)?.get(RoundTrait)?.line === Line.Off, !document.hidden);
+        lean.step(took, readRound(findRound(world))?.line === Line.Off, !document.hidden);
         if (!lean.isLean) return;
         keepLean();
         setLean(true);
+    });
+    const slowSeen = useRef(0);
+    useFrame(() => {
+        const now = performance.now();
+        const took = now - slowSeen.current;
+        slowSeen.current = now;
+        if (isTouch || isFilm || isFinding || isSteady || isProbe || !isOurs || !useLoading.getState().shadersCompiled) return;
+        const phase = readRound(findRound(world))?.phase;
+        const was = falling.held;
+        falling.step(took, {
+            isStorm: phase === RoundPhase.Storm,
+            isWait: phase === RoundPhase.Warm || phase === RoundPhase.Ready,
+            isSeen: !document.hidden,
+            cap: useSettings.getState().frameRateCap ?? null,
+        });
+        if (falling.held !== was) keepHeld(falling.held);
+        if (falling.rung !== rung) setRung(falling.rung);
     });
     useFrame(() => {
         if (isFilm || !isFinding || !isOurs || pace.isSettled || !(gl as unknown as { backend?: object }).backend) return;
@@ -71,7 +111,7 @@ export function useLevel(): Level {
         //  look nearly as dear as the finest: there the middle stands.
         if (!backend.isWebGPUBackend || !backend.hasFeature?.("timestamp-query")) return;
         //  Who comes in the middle of a round is timed on the next start line.
-        const isRound = findRound(world)?.get(RoundTrait)?.line === Line.Off;
+        const isRound = readRound(findRound(world))?.line === Line.Off;
         if (isRound) pace.rest();
         else {
             //  Each word from the card counts once.
@@ -97,11 +137,12 @@ export function useLevel(): Level {
     });
     return useMemo(() => {
         if (isFilm) return film;
-        const lay = (level: Level) => (level.isBare && isLean ? thinned(level) : level);
+        const lay = (level: Level) => (!level.isBare ? level : isLean ? thinned(level) : hasSky ? finer(level) : level);
         if (!isOurs) return lay(readLevel(active));
         //  What would need new shaders stays as the page began with it, and
         //  follows on the next visit.
         const { hasFineGround, isBare } = readLevel(rungs[start] ?? active);
+        if (!isBare && rung === 0) return slowed(readLevel(QualityLevel.Low));
         return lay({ ...readLevel(rungs[rung] ?? active), hasFineGround, isBare });
-    }, [isOurs, active, rung, start, isLean]);
+    }, [isOurs, active, rung, start, isLean, hasSky]);
 }

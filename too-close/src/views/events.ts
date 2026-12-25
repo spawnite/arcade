@@ -34,6 +34,8 @@ export interface ChaseNote {
     isWall?: boolean;
     prop?: Prop;
     tone?: CallTone;
+    /** Seconds left of the round as it is called. */
+    left?: number;
     /** Whether the picture shows it happen. */
     isSeen?: boolean;
 }

@@ -1,11 +1,21 @@
+import type { Hinge } from "./trucks/kind";
 import { Vector4 } from "three/webgpu";
-import { attribute, float, int, renderGroup, positionGeometry, normalGeometry, uniformArray, varying, vec3, vec4, mix, select, sin, cos, smoothstep, normalize, vec2 } from "three/tsl";
+import { attribute, float, Fn, int, renderGroup, positionGeometry, normalGeometry, uniformArray, varying, varyingProperty, vec3, vec4, mix, select, sin, cos, smoothstep, normalize, vec2 } from "three/tsl";
+import { isPhone } from "../phone";
 import { instrument } from "./carShape";
 
 //  Every car's numbers for this picture in one list, which each part's
 //  shader reads by the car it belongs to.
 
-export const most = 12;
+/** The trucks a picture holds. A phone's WebGL2 promises room for 37 of them, and there the nearest are drawn. */
+export const most = isPhone ? 32 : 100;
+/** The row nobody drives. */
+export const emptyRow = most;
+/** The numbers on the doors, and the names on the back windows at a time: the nearest trucks'. */
+export const numbered = 12;
+export const nameCells = { signs: 8, names: 24, rows: 16 } as const;
+/** The name of a truck too far for one: past the sheet's last row, whose edge is empty. */
+export const nameless = nameCells.names;
 /** Where the front doors hang, x and z. */
 const doorPin = [0.85, -0.64] as const;
 
@@ -21,7 +31,7 @@ export enum Row {
     Lamps = 4,
     /** How hard the nose, tail, left and right were hit, 0 to 1. */
     Hurt = 5,
-    /** Mud, dust, the way the driver looks, and the car's number. */
+    /** Mud, dust, the way the driver looks, and the number and the name it wears (`readNumber`, `readName`). */
     Worn = 6,
     /** How far each bumper hangs; how far a blow slid the luggage, to the
      *  right and round. */
@@ -44,15 +54,22 @@ export enum Row {
     /** The paint another car left on it, and how much. */
     Rubbed = 25,
     /** The fire at its tail: how hard it burns, the bang of the press, and how
-     *  far a slide leaves it to one side. */
+     *  far a slide leaves it to one side. Then how much of a ghost it is. */
     Boost = 26,
+    /** What is strapped to the roof: where its foot stands, and how large
+     *  it is. */
+    Gear = 27,
+    /** What moves it: the car's pace, a clock of its own, the load's slide, and whether its loose part is off.
+     *  On a sold truck, what its own parts swing by (trucks/kind.ts). */
+    Wind = 28,
 }
-const stride = 27;
+const stride = 29;
 export const lampGoes = 0.45;
 /** Past this its glass is crazed too, and the bumper off its bracket. */
 export const cornerGoes = 0.52;
 
-const rows = Array.from({ length: most * stride }, () => new Vector4());
+//  One row more than there are trucks: what is worn from it is drawn as nothing (`emptyRow`).
+const rows = Array.from({ length: (most + 1) * stride }, () => new Vector4());
 //  One list for a whole picture: left to itself, each draw would send its own.
 const list = (uniformArray(rows, "vec4") as any).setGroup(renderGroup);
 
@@ -64,6 +81,11 @@ const slotSeen = varying(slotNode) as any;
 /** A row of this copy's car, in the vertex stage and in the pixel's. */
 export const readRow = (row: number | any) => list.element(int(slotNode.add(0.5)).mul(stride).add(row)) as any;
 export const readSeen = (row: number | any) => list.element(int(slotSeen.add(0.5)).mul(stride).add(row)) as any;
+
+/** A truck's place on the sheet of numbers, and on the sheet of names, out of one number. */
+export const packMarks = (number: number, name: number) => number + name * numbered;
+export const readNumber = (marks: any) => marks.add(0.5).floor().mod(numbered) as any;
+export const readName = (marks: any) => marks.add(0.5).div(numbered).floor() as any;
 
 /** x, y, z of `v` turned (and moved, w 1) by three rows from `row` on. */
 export const turnBy = (read: (row: any) => any, row: any, v: any, w: number) => {
@@ -145,8 +167,25 @@ const readCrush = (at: any, luck: any) => {
 };
 
 /** Where a corner of the body lies once the car is bent, and what its parts
- *  do: bumpers hang, the driver's head turns. */
-export function readBent(neck: any, foot: any, isSkin = false) {
+ *  do: bumpers hang, the driver's head turns. The place is worked out first:
+ *  it fills in the rest. */
+export function readBent(neck: any, foot: any, isSkin = false, own: Own = {}) {
+    const normal = varyingProperty("vec3", "bentWay") as any;
+    const bend = varyingProperty("float", "bentBy") as any;
+    const dent = varyingProperty("float", "bentDent") as any;
+    const place = Fn(() => bendPlace(neck, foot, isSkin, { normal, bend, dent }, own))() as any;
+    return { place, normal, bend, dent };
+}
+/** What a sold truck adds to it (trucks/kind.ts). */
+interface Own {
+    hinge?: Hinge | undefined;
+    foldsSwings?: boolean | undefined;
+}
+/** A step kept in a variable. A `select` writes what it reads into each of its
+ *  sides, so a chain of them doubles the shader's text at every step. */
+export const kept = (step: any) => step.toVar() as any;
+
+function bendPlace(neck: any, foot: any, isSkin: boolean, out: { normal: any; bend: any; dent: any }, own: Own) {
     const at = positionGeometry as any;
     const make = attribute("make", "vec4") as any;
     const rig = make.z.mul(255) as any;
@@ -158,11 +197,13 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     //  Luggage thrown off is folded away under the seats.
     //  What a blow slid lies crooked, over the edge it was thrown at.
     const slid = vec3(at.x.add(loose.z).add(at.z.mul(loose.w)), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(loose.w))) as any;
-    let p: any = select(isRig(10), select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), slid), at);
-    let n: any = normalGeometry;
+    let p: any = kept(select(isRig(10), select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), slid), at));
+    //  Under what a driver straps on there is no room for the tire that lies on the wagon's rack: all of it but the rack's own post, 1.865 up beside it.
+    p = kept(select(broken.z.greaterThan(1.5).and(at.y.greaterThan(select(at.x.greaterThan(-0.595), float(1.79), float(1.803)))).and(vec2(at.x.add(0.16), at.z.sub(0.42)).length().lessThan(0.49)).and(at.x.greaterThan(-0.585).or(at.y.sub(1.865).abs().greaterThan(0.007))).and(rig.lessThan(0.5)), vec3(0, 0.75, 0.2), p));
+    let n: any = kept(normalGeometry);
     //  A mirror and a strip knocked off lie folded away inside the door.
     const isLoose = isRig(12);
-    p = select(isLoose.and(at.x.lessThan(0).select(hurt.z, hurt.w).greaterThan(sideGoes.trim)), vec3(0, 0.75, 0.2), p);
+    p = kept(select(isLoose.and(at.x.lessThan(0).select(hurt.z, hurt.w).greaterThan(sideGoes.trim)), vec3(0, 0.75, 0.2), p));
     //  The head, about the neck.
     const c = cos(worn.z);
     const s = sin(worn.z);
@@ -170,8 +211,8 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     const drive = readRow(Row.Driver);
     const nods = (v: any) => vec3(v.x, v.y.add(v.z.mul(drive.w)), v.z.sub(v.y.mul(drive.w)));
     const isHead = isRig(3);
-    p = select(isHead, spun(nods(p.sub(neck))).add(neck), p);
-    n = select(isHead, spun(nods(n)), n);
+    p = kept(select(isHead, spun(nods(p.sub(neck))).add(neck), p));
+    n = kept(select(isHead, spun(nods(n)), n));
     //  The steering wheel turns about its column, and the hands with it.
     const column = vec3(0, 0.435, 0.9);
     const grip = neck.add(vec3(-0.01, -0.26, -0.49)) as any;
@@ -179,13 +220,13 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     const isDriver = isRig(11);
     const sat = p.sub(neck) as any;
     const isArm = smoothstep(-0.46, -0.36, sat.y) as any;
-    const held = select(isRig(13), float(1), select(isDriver, smoothstep(-0.22, -0.42, sat.z).mul(isArm), float(0))) as any;
-    p = p.add(steered(p.sub(grip), drive.z.mul(held)).add(grip).sub(p).mul(select(held.greaterThan(0.001), float(1), float(0))));
-    n = select(held.greaterThan(0.5), steered(n, drive.z), n);
+    const held = kept(select(isRig(13), float(1), select(isDriver, smoothstep(-0.22, -0.42, sat.z).mul(isArm), float(0))));
+    p = kept(p.add(steered(p.sub(grip), drive.z.mul(held)).add(grip).sub(p).mul(select(held.greaterThan(0.001), float(1), float(0)))));
+    n = kept(select(held.greaterThan(0.5), steered(n, drive.z), n));
     //  From the hips up the driver is thrown about, but for what holds on.
     const loosely = select(isHead, float(1), select(isDriver, smoothstep(-0.42, -0.04, sat.y).mul(smoothstep(-0.42, -0.1, sat.z)), float(0))) as any;
     const tall = sat.y.add(0.42) as any;
-    p = p.add(vec3(drive.x.mul(tall), drive.x.mul(drive.x).add(drive.y.mul(drive.y)).mul(tall).mul(-0.5), drive.y.mul(tall).negate()).mul(loosely));
+    p = kept(p.add(vec3(drive.x.mul(tall), drive.x.mul(drive.x).add(drive.y.mul(drive.y)).mul(tall).mul(-0.5), drive.y.mul(tall).negate()).mul(loosely)));
     //  The storm instrument: its lids fall open, the mast climbs, the cups'
     //  arms lift and spin, and the head turns to the funnel.
     const mast = readRow(Row.Mast);
@@ -193,8 +234,8 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     const swung = (v: any) => vec3(v.x.mul(cos(lid)).add(v.y.mul(sin(lid))), v.y.mul(cos(lid)).sub(v.x.mul(sin(lid))), v.z);
     const isLid = isRig(8);
     const lidHinge = foot.add(vec3(select(p.x.greaterThan(0), float(instrument.half), float(-instrument.half)), instrument.floor, 0)) as any;
-    p = select(isLid, swung(p.sub(lidHinge)).add(lidHinge), p);
-    n = select(isLid, swung(n), n);
+    p = kept(select(isLid, swung(p.sub(lidHinge)).add(lidHinge), p));
+    n = kept(select(isLid, swung(n), n));
     const rise = smoothstep(0.2, 1, mast.x) as any;
     const isGear = rig.greaterThan(3.5).and(rig.lessThan(7.5)) as any;
     //  Each tube's foot stays in the one below, so the mast never parts.
@@ -217,14 +258,18 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     const top = vec3(0, instrument.cups, 0);
     const posed = select(isRig(7), tipped(q.sub(yoke)).add(yoke), select(isRig(6), flung(q.sub(top), 0.02).add(top), q)) as any;
     const small = mix(0.52, 1, smoothstep(0.05, 0.4, mast.x)) as any;
-    p = select(isGear, posed.mul(small).add(vec3(0, lift, 0)).add(foot), p);
-    n = select(isRig(7), tipped(n), select(isRig(6), about(n, mast.y), n));
+    p = kept(select(isGear, posed.mul(small).add(vec3(0, lift, 0)).add(foot), p));
+    n = kept(select(isRig(7), tipped(n), select(isRig(6), about(n, mast.y), n)));
+    //  What a driver straps on stands alone: the folded instrument is out of sight until it opens.
+    //  Over a sold truck's own top it rises for the closest car alone, not half open for whoever is paid.
+    const isCase = rig.greaterThan(3.5).and(rig.lessThan(8.5)).or(isRig(16)) as any;
+    p = kept(select(broken.z.abs().greaterThan(1.5).and(isCase), mix(foot, p, select(broken.z.lessThan(0), smoothstep(0.68, 0.86, mast.x), smoothstep(0, 0.12, mast.x))), p));
     //  A bumper torn off one bracket swings down about the other.
     const hang = select(isRig(1), loose.x, select(isRig(2), loose.y, float(0))) as any;
     const hinge = vec3(select(hang.greaterThan(0), float(-0.55), float(0.55)), 0.6, 0) as any;
     const drop = (v: any) => vec3(v.x.mul(cos(hang)).add(v.y.mul(sin(hang))), v.y.mul(cos(hang)).sub(v.x.mul(sin(hang))), v.z);
-    p = drop(p.sub(hinge)).add(hinge);
-    n = drop(n);
+    p = kept(drop(p.sub(hinge)).add(hinge));
+    n = kept(drop(n));
     //  Which corner and which door took it differs from car to car.
     const luck = readLuck(slotNode);
     const under = smoothstep(1.55, 1.0, p.y) as any;
@@ -258,5 +303,19 @@ export function readBent(neck: any, foot: any, isSkin = false) {
     const open = select(isAjar, broken.x, float(0)) as any;
     const swing = (v: any) => vec3(v.x.mul(cos(open)).add(v.z.mul(sin(open))), v.y.sub(v.z.mul(open.abs()).mul(0.07)), v.z.mul(cos(open)).sub(v.x.mul(sin(open))));
     const pin = vec3(select(at.x.greaterThan(0), float(doorPin[0]), float(-doorPin[0])), 0, doorPin[1]);
-    return { place: swing(p.add(moved).add(crush.move).sub(pin)).add(pin), normal: normalize(swing(n.add(rough).sub(folded))) as any, bend: varying(lean.add(crush.much)) as any, dent: varying(side.mul(n.x.abs())) as any };
+    //  What a sold truck alone has: a part that turns about its own upright hinge.
+    let turned = (v: any) => v;
+    let place = (v: any) => v;
+    if (own.hinge) {
+        const { pivot, angle } = own.hinge(at, rig, readRow(Row.Wind));
+        const by = kept(angle);
+        const about = kept(pivot);
+        turned = (v) => vec3(v.x.mul(cos(by)).add(v.z.mul(sin(by))), v.y, v.z.mul(cos(by)).sub(v.x.mul(sin(by))));
+        const isGone = own.foldsSwings ? isRig(14).or(isRig(15)).and(broken.z.greaterThan(0.5)) : undefined;
+        place = (v) => { const stands = turned(v.sub(about)).add(about); return isGone ? select(isGone, vec3(0, 0.75, 0.2), stands) : stands; };
+    }
+    out.normal.assign(normalize(turned(swing(n.add(rough).sub(folded)))));
+    out.bend.assign(lean.add(crush.much));
+    if (isSkin) out.dent.assign(side.mul(n.x.abs()));
+    return place(swing(p.add(moved).add(crush.move).sub(pin)).add(pin));
 }

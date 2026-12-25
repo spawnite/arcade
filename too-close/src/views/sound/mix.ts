@@ -2,6 +2,7 @@ import { runAfterLoadingScreen } from "@spawnite/engine";
 import { cosine, measureLength, sine } from "@spawnite/engine/core";
 import { sight } from "../sight";
 import { shown, type ShownCar } from "../scene";
+import { storms } from "../storm/storms";
 
 const files = import.meta.glob<string>("../../assets/sounds/*.ogg", { eager: true, query: "?url", import: "default" });
 
@@ -10,6 +11,8 @@ const files = import.meta.glob<string>("../../assets/sounds/*.ogg", { eager: tru
 const isFirst = (kind: string) => ["hornstart", "hornhold", "hornend", "wind", "count", "clock", "go", "ignition", "launch", "last", "grip", "surge"].includes(kind);
 /** What a car sounds on its first drive and boost, so it comes first of the rest. */
 const isNext = (kind: string) => ["jet", "vent", "sputter", "overrun"].includes(kind);
+/** Of a second storm alone: a page that can meet none loads none of it. */
+const isOfSecond = (kind: string) => ["rift", "touchdown", "confluence", "satellite"].includes(kind);
 
 export const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
@@ -31,15 +34,17 @@ export function findCar(seat: number): ShownCar | undefined {
 
 export class Loop {
     readonly source: AudioBufferSourceNode;
+    readonly gain: GainNode;
     readonly level: AudioParam;
     readonly pan?: AudioParam;
     readonly cutoff?: AudioParam;
 
-    constructor(bus: GainNode, placed: boolean) {
+    constructor(bus: AudioNode, placed: boolean) {
         const { context } = bus;
         this.source = context.createBufferSource();
         this.source.loop = true;
         const gain = context.createGain();
+        this.gain = gain;
         this.level = gain.gain;
         this.level.value = 0;
         this.source.connect(gain);
@@ -78,6 +83,7 @@ interface CueOptions {
     cutoff?: number;
     rate?: number;
     from?: number;
+    duration?: number;
     at?: number;
     priority?: number;
     playOnResume?: boolean;
@@ -104,6 +110,8 @@ export class Mix {
     private readonly voices = new Set<Voice>();
     private disposed = false;
     private sceneLevel = 1;
+    private hasRest = false;
+    private hasSecond = false;
     private stopWaiting?: () => void;
     private readonly isFilm: boolean;
 
@@ -205,14 +213,23 @@ export class Mix {
             this.stopWaiting = runAfterLoadingScreen(() => {
                 this.loadKinds(isNext);
                 this.loadKinds(() => true, "low");
+                this.hasRest = true;
             });
+        else this.hasRest = true;
+    }
+
+    /** The sounds of a second storm, once one may come (storms.ts). */
+    loadSecond() {
+        if (this.hasSecond || !this.hasRest || !storms.mayCome) return;
+        this.hasSecond = true;
+        this.loadKinds(isOfSecond, "low");
     }
 
     private loadKinds(isWanted: (kind: string) => boolean, priority?: RequestPriority) {
         for (const path of Object.keys(files)) {
             const name = path.slice(path.lastIndexOf("/") + 1, -4);
             const kind = name.split("-")[0];
-            if (this.loads.has(name) || !isWanted(kind)) continue;
+            if (this.loads.has(name) || !isWanted(kind) || (isOfSecond(kind) && !storms.mayCome)) continue;
             void this.decode(name, priority).then((buffer) => {
                 if (this.disposed) return;
                 let bag = this.bags.get(kind);
@@ -290,6 +307,10 @@ export class Mix {
         const gain = context.createGain();
         gain.gain.value = from > 0.004 ? 0 : level;
         if (from > 0.004) gain.gain.linearRampToValueAtTime(level, at + 0.015);
+        if (options.duration !== undefined) {
+            gain.gain.setValueAtTime(level, at + options.duration - 0.08);
+            gain.gain.linearRampToValueAtTime(0, at + options.duration);
+        }
         let end: AudioNode = source.connect(gain);
         if (cutoff !== undefined) {
             const filter = context.createBiquadFilter();
@@ -305,6 +326,7 @@ export class Mix {
         end.connect(options.underImpact ? this.bed : this.main);
         source.onended = this.hold({ gain, priority, stop: (when) => source.stop(when) });
         source.start(at, Math.max(0, from));
+        if (options.duration !== undefined) source.stop(at + options.duration);
         this.note(`~ ${take.name} ${level.toFixed(2)}`);
         return gain;
     }

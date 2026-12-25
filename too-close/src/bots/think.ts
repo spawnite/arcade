@@ -23,6 +23,8 @@ export const restMind = {
     /** 0 to 1: how readily it slams. */
     temper: 0.5,
     lane: 0,
+    /** The storm it chases, by its place in the round's list. */
+    chases: 0,
     thinkAt: 0,
     nerveNow: 36,
     boostUntil: 0,
@@ -66,6 +68,8 @@ export interface SeenCar {
     slamSide: number;
     shovedAt: number;
     shovedBy: number;
+    /** The storm it is after. */
+    storm?: number;
     /** Its points this round, and whether a person drives it. */
     points?: number;
     isPerson?: boolean;
@@ -159,6 +163,16 @@ export function readLonely(x: number, z: number, seen: readonly SeenCar[], storm
     return best;
 }
 
+/** The storm a driver goes for: the one it chases, until another has at least two cars fewer
+ *  `after` it. A place that pays is not left. */
+export function pickChase(chases: number, isPaid: boolean, after: readonly number[], storms: readonly StormMoment[], nearest: number) {
+    if (!storms[chases]?.isUp) return nearest;
+    if (isPaid) return chases;
+    let least = chases;
+    for (const [index, { isUp }] of storms.entries()) if (isUp && after[index]! < after[least]!) least = index;
+    return after[chases]! - after[least]! >= 2 ? least : chases;
+}
+
 //  Each driver's luck comes from the round, its seat and the moment alone, so
 //  that a room given the same keys at the same steps plays the same round.
 let roundOf = 0;
@@ -190,14 +204,19 @@ export function think(
     car: DrivenCar,
     seat: number,
     seen: readonly SeenCar[],
-    storm: StormMoment,
+    storms: readonly StormMoment[],
     leader: number,
     isStorm: boolean,
     now: number,
     /** The seats paid behind the closest car, in order. */
     alsoPaid: readonly number[] = [],
+    /** How far round from straight behind its storm the ground does not burn, radians. */
+    clearOf = 0,
+    /** The steps between two thoughts, for what it does by chance. */
+    steps = 1,
 ): Controls {
     startLuck(seat, now);
+    const storm = storms[mind.chases]!;
     const { x, z } = car.position;
     const paid = [leader, ...alsoPaid];
     const place = paid.indexOf(seat);
@@ -274,6 +293,7 @@ export function think(
         const out = beside >= 0 ? 1 : -1;
         goal = clamp(beside + (mind.side * out * 5.2) / mind.nerveNow, isVisiting ? -2.6 : -1, isVisiting ? 2.6 : 1);
     }
+    if (Math.abs(goal) < clearOf) goal = (goal || bearing) < 0 ? -clearOf : clearOf;
     const around = clamp(turn(goal - bearing), -0.55, 0.55);
     const at = angle + around;
     //  In the storm's way it gives it room, and lets it come past.
@@ -298,16 +318,21 @@ export function think(
         wantX = rival.vx + flankX * press;
         wantZ = rival.vz + flankZ * press;
     }
-    //  Soon too close: straight out and hard.
+    //  Soon too close: straight out and hard. Another storm on its way it dares nothing of.
     const soon = 0.95;
-    const near = Math.hypot(
-        dx + (car.velocity.x - storm.vx) * soon,
-        dz + (car.velocity.z - storm.vz) * soon,
-    );
-    const isScared = mind.nerveNow > liftRadius && Math.min(near, distance) < liftRadius + 4.6;
-    if (isScared) {
-        wantX = storm.vx * 0.75 + (dx / distance) * 24;
-        wantZ = storm.vz * 0.75 + (dz / distance) * 24;
+    let isScared = false;
+    let nearest = liftRadius + 4.6;
+    for (const each of storms) {
+        if (!each.isUp || (each === storm && mind.nerveNow <= liftRadius)) continue;
+        const offX = x - each.x;
+        const offZ = z - each.z;
+        const off = Math.hypot(offX, offZ) || 1;
+        const near = Math.min(off, Math.hypot(offX + (car.velocity.x - each.vx) * soon, offZ + (car.velocity.z - each.vz) * soon));
+        if (near >= nearest) continue;
+        nearest = near;
+        isScared = true;
+        wantX = each.vx * 0.75 + (offX / off) * 24;
+        wantZ = each.vz * 0.75 + (offZ / off) * 24;
     }
     //  Two cars going at each other get room, as anyone would give them.
     const isMineToo = now - (seen.find((each) => each.seat === seat)?.slamAt ?? -9) < duelLasts;
@@ -359,7 +384,8 @@ export function think(
     if (isScared && wantSpeed > speed && car.boost > 0.1) mind.boostUntil = now + 0.25;
     if (car.boost < 0.04 || speed > wantSpeed - 1.5) mind.boostUntil = 0;
     //  A rival beside it: over it goes, best of all toward the funnel.
-    if (isStorm && now >= mind.nextSlamAt - 4 && car.mode === CarMode.Ground && distance < 60) {
+    //  One worth shoving is shoved up to four seconds early, and never before the truck can slam again.
+    if (isStorm && now >= mind.nextSlamAt - Math.min(4, 6.9 - slam.cooldown) && car.mode === CarMode.Ground && distance < 60) {
         const fx = -Math.sin(car.yaw);
         const fz = -Math.cos(car.yaw);
         const inward = -dx * -fz - dz * fx;
@@ -389,7 +415,7 @@ export function think(
             //  Toward the funnel, and where that is truly to one side; the first
             //  car is worth it either way.
             if (!hunted && side !== Math.sign(inward)) continue;
-            if (!hunted && Math.abs(inward) < distance * 0.3 && roll() > 0.02) continue;
+            if (!hunted && Math.abs(inward) < distance * 0.3 && roll() > 0.02 * steps) continue;
             mind.nextSlamAt = now + (roll() < mind.temper ? 7 : 13);
             mind.slamHeldUntil = now + 0.12;
             mind.slamSide = side;

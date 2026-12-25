@@ -9,7 +9,7 @@ import { cars, LateTrait } from "../src/car/cars";
 import { CarMode } from "../src/car/drive";
 import { driving } from "../src/car/inputs";
 import { game } from "../src/game";
-import { findRound, Line, readySeconds, RoundPhase, RoundTrait, StandingTrait, stormSeconds } from "../src/round/roundRecord";
+import { findRound, Line, readySeconds, readPaid, RoundPhase, RoundTrait, StandingTrait, stormSeconds } from "../src/round/roundRecord";
 import { makeStormMoment, readStorm } from "../src/storm/path";
 import { props } from "../src/world/props";
 
@@ -23,8 +23,8 @@ const skipTo = (storm: TestRoom, clock: number) =>
 
 /** The storm as it stands, and how far a car is from it and turned off it. */
 const readFrom = (world: World, name: string) => {
-    const { seed, startedAt } = roundOf(world);
-    const storm = readStorm(seed, readGameSeconds(world) - startedAt, makeStormMoment());
+    const { seed, storms, startedAt } = roundOf(world);
+    const storm = readStorm({ seed, storms }, 0, readGameSeconds(world) - startedAt, makeStormMoment());
     const { at, yaw } = carOf(world, name);
     const faces = Math.atan2(at.x - storm.x, at.z - storm.z);
     return { far: Math.hypot(at.x - storm.x, at.z - storm.z), off: Math.abs(Math.atan2(Math.sin(faces - yaw), Math.cos(faces - yaw))) };
@@ -86,7 +86,7 @@ it("starts a joiner at nothing, at the foot of the board, and takes no points al
     const gone = before.filter((car) => !after.some(({ name }) => name === car.name));
     expect(gone).toHaveLength(1);
     expect(gone[0]!.isPerson).toBe(false);
-    expect(gone[0]!.seat).not.toBe(roundOf(storm.world).leader);
+    expect(gone[0]!.seat).not.toBe(readPaid(roundOf(storm.world), 0)[0]);
     expect(gone[0]!.points).toBeLessThan(Math.max(...before.map((car) => car.points)));
 }, 60_000);
 
@@ -135,7 +135,7 @@ it.each<[string, Partial<Parameters<typeof isUnseen>[0]>, number, number, boolea
 const seatsOf = (world: World) => carsOf(world).filter((car) => !car.isPerson).map((car) => car.seat);
 /** A driver that neither holds the reading nor leads the board. */
 const plainSeat = (world: World) => {
-    const drivers = carsOf(world).filter((car) => !car.isPerson && car.seat !== roundOf(world).leader);
+    const drivers = carsOf(world).filter((car) => !car.isPerson && car.seat !== readPaid(roundOf(world), 0)[0]);
     return drivers.sort((a, b) => a.points - b.points)[1]!.seat;
 };
 
@@ -183,7 +183,7 @@ it.each([["far from everybody", 110], ["behind everybody's camera", -30]])("lets
     //  Both look the same way.
     await gather(storm, { [seat]: far });
     await storm.play(0.1);
-    expect(roundOf(storm.world).leader).not.toBe(seat);
+    expect(readPaid(roundOf(storm.world), 0)[0]).not.toBe(seat);
     expect(carsOf(storm.world)).toHaveLength(8);
     expect(seatsOf(storm.world)).not.toContain(seat);
 }, 60_000);
@@ -385,8 +385,7 @@ it("pays a car nothing, and takes nobody's place for it, until its driver drives
     await ivy.sendLoaded();
     await storm.play(3);
     expect(pointsOf(storm, "Ivy")).toBe(0);
-    const { leader, second, third } = roundOf(storm.world);
-    expect([leader, second, third]).not.toContain(seat);
+    expect(readPaid(roundOf(storm.world), 0)).not.toContain(seat);
     holdInput(ivy, driving.inputs.throttle, 1);
     await storm.play(1);
     expect(pointsOf(storm, "Ivy")).toBeGreaterThan(0);
@@ -398,8 +397,7 @@ it("pays nothing to one who only watches, and pays from their first key however 
     await storm.play(40);
     expect(pointsOf(storm, "Ivy")).toBe(0);
     const { seat } = carOf(storm.world, "Ivy");
-    const { leader, second, third } = roundOf(storm.world);
-    expect([leader, second, third]).not.toContain(seat);
+    expect(readPaid(roundOf(storm.world), 0)).not.toContain(seat);
     //  Its car is brought along no longer.
     const { at } = carOf(storm.world, "Ivy");
     holdInput(ivy, driving.inputs.throttle, 1);

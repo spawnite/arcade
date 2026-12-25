@@ -4,6 +4,8 @@ import type { ShownCar } from "./scene";
 /** Whether a leaning car's lunge is going the player's way: near enough along
  *  its flank, on the side it leans to, that it lands unless somebody moves. */
 export function isAimedAt(rival: ShownCar, mine: ShownCar) {
+    //  One that is out of a match goes through who is in.
+    if (rival.isOut !== mine.isOut) return false;
     if (rival.slamAge >= slam.windUp + slam.lunge || rival.mode !== CarMode.Ground || mine.mode !== CarMode.Ground) return false;
     //  Where the two will stand as the lunge lands, so one coming up from
     //  behind is told of as early as one alongside.
@@ -22,7 +24,7 @@ export function readSlamSide(mine: ShownCar, cars: readonly ShownCar[]) {
     let least = Infinity;
     let side = 1;
     for (const car of cars) {
-        if (car === mine || car.mode === CarMode.Lifted) continue;
+        if (car === mine || car.mode === CarMode.Lifted || car.isOut !== mine.isOut) continue;
         const dx = car.position.x - mine.position.x;
         const dz = car.position.z - mine.position.z;
         const along = -dx * Math.sin(mine.yaw) - dz * Math.cos(mine.yaw);

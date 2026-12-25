@@ -1,4 +1,13 @@
 {
+    "cow-fly.bin": {
+        "name": "Storm cow",
+        "category": "vehicles",
+        "tags": [
+            "cow"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
     "grime.webp": {
         "name": "Storm car grime webp",
         "category": "textures",
@@ -70,5 +79,230 @@
         ],
         "licence": "platform",
         "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-22"
+    },
+    "farm.bin": {
+        "name": "Storm car farm bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "farm.png": {
+        "name": "Storm car farm png",
+        "category": "textures",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "farm-plain.bin": {
+        "name": "Storm car farm plain bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "farm-top.bin": {
+        "name": "Storm car farm top bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "farm-top-far.bin": {
+        "name": "Storm car farm top far bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "farm-throw.bin": {
+        "name": "Storm car farm throw bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream.bin": {
+        "name": "Storm car ice cream truck body",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream.png": {
+        "name": "Storm car ice cream truck panel lines",
+        "category": "textures",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream-plain.bin": {
+        "name": "Storm car ice cream truck light form",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream-top.bin": {
+        "name": "Storm car ice cream truck scoops",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream-top-far.bin": {
+        "name": "Storm car ice cream truck light scoops",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream-throw.bin": {
+        "name": "Storm car ice cream truck thrown scoops",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
+    },
+    "house.bin": {
+        "name": "Storm car house bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "house.png": {
+        "name": "Storm car house png",
+        "category": "textures",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "house-plain.bin": {
+        "name": "Storm car house plain bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "house-top.bin": {
+        "name": "Storm car house top bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "house-top-far.bin": {
+        "name": "Storm car house top far bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "house-throw.bin": {
+        "name": "Storm car house throw bin",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus.bin": {
+        "name": "Storm car school bus body",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus.png": {
+        "name": "Storm car school bus panel lines",
+        "category": "textures",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus-plain.bin": {
+        "name": "Storm car school bus light form",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus-top.bin": {
+        "name": "Storm car school bus roof",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus-top-far.bin": {
+        "name": "Storm car school bus light roof",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "bus-throw.bin": {
+        "name": "Storm car school bus papers",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped by the Python scripts in this folder, 2026-12-24"
+    },
+    "icecream-top-mine.bin": {
+        "name": "Storm car ice cream truck scoops for its own driver",
+        "category": "vehicles",
+        "tags": [
+            "car"
+        ],
+        "licence": "platform",
+        "credit": "Original, shaped and painted by the Python scripts in this folder, 2026-12-24"
     }
 }

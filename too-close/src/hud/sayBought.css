@@ -1,0 +1,64 @@
+/* One quiet line: a truck was bought while no shop could say so. In a round it stands under the map. */
+.bought {
+    position: fixed;
+    margin: 0;
+    right: calc(1.6vw + env(safe-area-inset-right));
+    top: 37vh;
+    font: 700 clamp(13px, 2.5vh, 22px) / 1.15 "Archivo", "Arial Narrow", sans-serif;
+    font-stretch: 80%;
+    max-width: 16em;
+    text-align: right;
+    text-wrap: balance;
+    color: #f3ead9;
+    text-shadow: 0 1px 6px rgb(8 10 10 / 85%);
+    pointer-events: none;
+}
+/* A phone on its side: clear of the horn. */
+@media (min-aspect-ratio: 1/1) and (max-height: 600px) {
+    .bought {
+        top: 32vh;
+    }
+}
+/* A phone upright: over the sky under the board, for the middle is the truck and the way ahead. */
+@media (max-aspect-ratio: 1/1) {
+    .bought {
+        right: auto;
+        left: calc(16px + env(safe-area-inset-left));
+        top: 29vh;
+        font-size: 14px;
+        text-align: left;
+    }
+}
+.bought small {
+    display: block;
+    font-size: 0.8em;
+}
+.bought.is-lobby {
+    position: static;
+    /* As wide as the bar it hangs on, and never wider. */
+    width: 0;
+    min-width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 44px;
+    padding: 4px 4px 4px 14px;
+    font-size: 16px;
+    text-align: left;
+    background: rgb(12 15 17 / 82%);
+    pointer-events: auto;
+}
+.bought.is-lobby button {
+    height: 40px;
+    min-height: 0;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 0;
+    font: inherit;
+    color: #14110c;
+    background: #f3ead9;
+    box-shadow: none;
+}

@@ -4,12 +4,12 @@ import { Vector3 } from "three";
 import { expect, it } from "vitest";
 import { CarMode } from "../src/car/drive";
 import { readPedal } from "../src/hud/byFinger";
-import { readSlamSide } from "../src/views/duel";
+import { isAimedAt, readSlamSide } from "../src/views/duel";
 import { readDense, readFirst, readFull, sharpness } from "../src/views/level";
 import { readFirstSharp, readSharpRatio } from "../src/views/sharp";
 import type { ShownCar } from "../src/views/scene";
 
-const car = (x: number, z: number, more: Partial<ShownCar> = {}) => ({ position: new Vector3(x, 0, z), yaw: 0, mode: CarMode.Ground, ...more }) as ShownCar;
+const car = (x: number, z: number, more: Partial<ShownCar> = {}) => ({ position: new Vector3(x, 0, z), yaw: 0, mode: CarMode.Ground, isOut: false, ...more }) as ShownCar;
 
 it("drives by itself, and brakes only on a stick pulled well back", () => {
     expect(readPedal({ x: 0, y: 0 })).toBe(1);
@@ -33,8 +33,18 @@ it("slams to the side of the rival beside it", () => {
     expect(readSlamSide(back, [back, car(4, 0)])).toBe(-1);
     //  Who is up in the wind is nobody to hit.
     expect(readSlamSide(mine, [mine, car(-3, 0, { mode: CarMode.Lifted }), car(9, 0)])).toBe(1);
+    //  Nor who is out of the match, which goes through who is in.
+    expect(readSlamSide(mine, [mine, car(3, 0, { isOut: true }), car(-4, 0)])).toBe(-1);
     //  Alone there is still a side.
     expect(readSlamSide(mine, [mine])).toBe(1);
+});
+
+it("tells of a lunge that can land, and of none that goes through", () => {
+    const at = (x: number, isOut: boolean) => car(x, 0, { velocity: new Vector3(), slamAge: 0.05, slamSide: 1, isOut });
+    for (const isOut of [true, false]) {
+        expect(isAimedAt(at(0, isOut), at(3, isOut))).toBe(true);
+        expect(isAimedAt(at(0, isOut), at(3, !isOut))).toBe(false);
+    }
 });
 
 it("begins a phone on the plainest, and a computer at the level the engine began at", () => {

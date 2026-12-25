@@ -3,6 +3,7 @@ import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cl
 import { CarMode } from "../../car/drive";
 import { most, readRow, readSeen, Row, slotNode, turnBy } from "../car/carData";
 import type { ShownCar } from "../scene";
+import { readBefore } from "../storm/behind";
 import { readStormNoise } from "../storm/noise";
 import { particleClock } from "./particles";
 import { isWarming } from "../warm";
@@ -115,6 +116,7 @@ function makeJets() {
     const from = varying(eye) as Any;
     const size = varying(vec4(long, grown, which, slotNode)) as Any;
     const seen = readSeen(Row.Boost) as Any;
+    const before = varying(readBefore(outOfCar(mouth))) as Any;
     const steps = 14;
     material.colorNode = Fn(() => {
         const way = normalize(start.sub(from)).toVar() as Any;
@@ -148,7 +150,7 @@ function makeJets() {
             sum.addAssign(tone.mul(sheath).add(vec3(20, 12, 5.5).mul(core).mul(knots.mul(0.6).add(0.55))).add(vec3(3, 5.5, 13).mul(lip)).mul(stride));
             at.addAssign(way.mul(stride));
         });
-        return sum.mul(min(seen.x.add(seen.y.mul(1.4)), 1.7)).mul(2.1).div(size.y);
+        return sum.mul(min(seen.x.add(seen.y.mul(1.4)), 1.7)).mul(2.1).div(size.y).mul(before);
     })();
     return finish(made, slots, material, 31, 2);
 }
@@ -174,7 +176,7 @@ function makeHalo() {
     const out = length(across) as Any;
     //  From in front the car stands before it.
     const back = varying(smoothstep(-0.2, 0.5, dot(normalize(toEye), outOfCar(vec3(0, 0, 1), 0)))) as Any;
-    material.colorNode = vec3(0.34, 0.125, 0.032).mul(exp(out.mul(out).mul(-4.5)).sub(0.011).max(0)).mul(varying(strength)).mul(back);
+    material.colorNode = vec3(0.34, 0.125, 0.032).mul(exp(out.mul(out).mul(-4.5)).sub(0.011).max(0)).mul(varying(strength.mul(readBefore(middle)))).mul(back);
     return finish(made, slots, material, 30, 1);
 }
 
@@ -208,6 +210,7 @@ function finish(made: InstancedBufferGeometry, slots: InstancedBufferAttribute, 
 /** The fire of every car, by its slot in the rows of carData.ts. */
 export function makeBoosts() {
     const group = new Group();
+    group.name = "boosts";
     const parts = [makeHalo(), makeJets()];
     group.add(...parts.map(({ mesh }) => mesh));
     return {

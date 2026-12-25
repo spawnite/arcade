@@ -1,9 +1,12 @@
 import { Lighting, Views } from "@spawnite/engine";
 import { ChaseHud } from "../hud/ChaseHud";
+import { LookRows } from "../hud/LookRows";
+import { SmootherRow } from "../hud/SmootherRow";
 import { StormViews } from "../views/StormViews";
 import { stormLook } from "../views/stormLook";
 
 export { game } from "../game";
+export { products } from "../products";
 
 /** The engine's sun is out (views/stormLook.ts), yet it lays out 144 MB for the shadows that sun
  *  would throw: a phone has none to spare. */
@@ -18,6 +21,8 @@ export function Play() {
                 <StormViews />
                 <ChaseHud />
             </Views>
+            <LookRows />
+            <SmootherRow />
         </>
     );
 }

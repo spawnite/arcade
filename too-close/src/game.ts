@@ -4,8 +4,13 @@ import { bots } from "./bots/bots";
 import { cars } from "./car/cars";
 import { driving } from "./car/inputs";
 import { trucks } from "./car/trucks";
+import { watchKeys } from "./hud/watchKeys";
 import { room } from "./room";
+import { goodbye } from "./round/goodbye";
 import { quickMatch } from "./round/quick";
+import { loading } from "./royale/loading";
+import { presence } from "./royale/presence";
+import { seats } from "./royale/seats";
 import { rounds } from "./round/rounds";
 
 /** The storm chase: every car's driver, the round and the drivers that
@@ -30,8 +35,13 @@ export const game = defineGame({
         driving(),
         cars(),
         rounds(),
+        seats(),
+        loading(),
+        presence(),
         trucks(),
         quickMatch(),
+        goodbye(),
         bots(),
+        watchKeys(),
     ],
 });

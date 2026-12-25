@@ -6,7 +6,9 @@ import { withNearAir } from "../air";
 import { forFilm } from "../film";
 import { stormUniforms } from "../storm/atmosphere";
 import { readStormNoise } from "../storm/noise";
-import { readStroke, ringUniforms } from "../storm/ring";
+import { around, readBlack, readFlame, readStrip } from "../storm/fire";
+import { readPull, readRings } from "../storm/near";
+import { canBeMany } from "../storm/storms";
 import { Blade, readBlades } from "./blades";
 import { areFieldsPainted, holdsCrop, readNear, readTint, readWay } from "./fieldMap";
 import { readHeightNode, readRoadOff } from "./heightNodes";
@@ -14,7 +16,8 @@ import { byCrop, rakedHigh, readRows, readStray, readSunbreak, readSwath, readWi
 import { makeCards, makeCorn, makeFlower } from "./plants";
 import { readScar } from "./scar";
 import { isInSight, lookFrom } from "./seen";
-import { drawTracks, readPress } from "./tracks";
+import { readTrod } from "./ruts";
+import { drawTracks } from "./tracks";
 
 //  What grows round the camera: plants on sheets that wrap as the camera
 //  moves, each standing by the field map, bent by the wind the funnel drives
@@ -41,10 +44,10 @@ const farCards = makeCards(2, 2.5, [0, 1]);
 const sheets: readonly Sheet[] = forFilm(
     //  Thicker, and all but the far sheet farther: where that one ends shows.
     [
-        { plant: Plant.Card, shape: makeCards(3, 0.92, [0, 0.45, 1]), count: 130000, side: 7, reach: 56 },
-        { plant: Plant.FarCard, shape: farCards, count: 110000, side: 5, reach: 120 },
-        { plant: Plant.Corn, shape: makeCorn(8), count: 100000, side: 9, reach: 72 },
-        { plant: Plant.Flower, shape: makeFlower(3), count: 20000, side: 5, reach: 46 },
+        { plant: Plant.Card, shape: makeCards(3, 0.92, [0, 0.45, 1]), count: 260000, side: 9, reach: 76 },
+        { plant: Plant.FarCard, shape: farCards, count: 150000, side: 5, reach: 120 },
+        { plant: Plant.Corn, shape: makeCorn(8), count: 180000, side: 11, reach: 96 },
+        { plant: Plant.Flower, shape: makeFlower(3), count: 40000, side: 7, reach: 64 },
     ],
     [
         { plant: Plant.Card, shape: makeCards(3, 0.92, [0, 0.45, 1]), count: 44000, side: 5, reach: 38 },
@@ -102,7 +105,7 @@ const readFirst = (seed: any, side: any, size: any, middle: any): any => {
 /** Every plant, worked out once a frame in one small target, one texel a
  *  plant. The corners only read it: a plant has up to 90 of them, and each
  *  would look up the land, the noise and the wind again. */
-function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
+function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any, isBare: boolean) {
     const held = new DataTexture(seeds as never, tableWide, rows, RGBAFormat, FloatType);
     held.needsUpdate = true;
     const seed = (texture(held, uv()) as any).toVar();
@@ -148,7 +151,7 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
     const ragged = texture3D(noise, vec3(place.x.div(3.1), 0.8, place.y.div(3.1))).r.toVar() as any;
     const tint = readTint(place).toVar() as any;
     const scar = readScar(place) as any;
-    const press = readPress(place) as any;
+    const trod = readTrod(place, seed.w, max(isHay, isStubble).mul(step(0, near.x)), isBare);
     //  The ground's own border, some plants a step past it.
     const field = smoothstep(-0.2, 0.3, near.x.add(readStray(texture3D(noise, vec3(place.x.div(7.3), 0.2, place.y.div(7.3))).r)).add(seed.z.sub(0.5).mul(1.5))).toVar() as any;
     //  Each plant goes at a distance of its own, so no line shows where one
@@ -200,15 +203,15 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
     const tall = mix(mix(wildTall.mul(0.92), cropTall.mul(uneven), field), wildTall.mul(1.05).add(0.1), isFlower).mul(mix(float(0.78), float(1.22), seed.z)) as any;
     //  The wind goes in to the funnel and round it, in gusts that run through
     //  the crop: from 90 metres in, everything points at the storm.
-    const toStorm = vec2(stormUniforms.foot.x, stormUniforms.foot.y).sub(place) as any;
-    const far = max(length(toStorm), 1).toVar() as any;
-    const inward = toStorm.div(far) as any;
+    const pull = readPull(place);
+    const far = pull.far.toVar() as any;
+    const inward = pull.inward.toVar() as any;
     const round = vec2(inward.y, inward.x.negate()) as any;
     const near90 = smoothstep(96, 24, far).toVar() as any;
     //  Round the foot it is pressed to the dirt before it is torn out.
     const pressed = smoothstep(37, 21, far.add(clump.sub(0.5).mul(16))).toVar() as any;
     const above = smoothstep(1.5, 9, high) as any;
-    const height = tall.mul(stands).mul(pressed.mul(above).mul(1.4).oneMinus().max(0)).mul(share).mul(mix(float(1), float(0.5), pressed)).mul(press.z.mul(0.6).oneMinus()).mul(max(trail, swath.y).mul(0.93).oneMinus()).mul(lodged.mul(0.38).oneMinus()).mul(mix(float(1), float(1.06), isFar)) as any;
+    const height = tall.mul(stands).mul(pressed.mul(above).mul(1.4).oneMinus().max(0)).mul(share).mul(mix(float(1), float(0.5), pressed)).mul(trod.z).mul(max(trail, swath.y).mul(0.93).oneMinus()).mul(lodged.mul(0.38).oneMinus()).mul(mix(float(1), float(1.06), isFar)) as any;
     const gust = texture3D(noise, vec3(place.x.div(46).sub(round.x.mul(stormUniforms.seconds).mul(0.3)), stormUniforms.seconds.mul(0.05), place.y.div(46).sub(round.y.mul(stormUniforms.seconds).mul(0.3)))).r.toVar() as any;
     const shiver = sin(stormUniforms.seconds.mul(15).add(seed.w.mul(40)).add(place.x)).mul(near90.mul(0.15).add(0.03));
     const stiff = mix(float(1), float(0.74), inRows);
@@ -216,8 +219,8 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
     const over = mix(gust.mul(0.62).add(0.05), gust.mul(0.62).add(0.52).add(pressed.mul(0.5)), near90).add(shiver).add(max(lodged.mul(0.75), hem.mul(0.8))).mul(stiff).mul(max(windrow, swath.x).mul(0.6).oneMinus()).mul(max(windrow, isHay).mul(above).mul(0.75).oneMinus());
     const blown = round.mul(mix(float(0.9), float(0.4), near90)).add(inward.mul(mix(float(0.5), float(0.95), near90))).mul(over);
     const loose = vec2(cos(seed.w.mul(6.283)), sin(seed.w.mul(6.283))).mul(seed.z.mul(0.2).add(max(windrow, swath.x).mul(1.1))) as any;
-    const isFlat = clamp(length(press.xy), 0, 1);
-    const bend = mix((blown as any).add(loose), press.xy.mul(1.9).add(loose), isFlat) as any;
+    const isLaid = clamp(length(trod.xy).mul(1.6), 0, 1) as any;
+    const bend = mix(blown as any, trod.xy, isLaid).add(loose) as any;
     const kind = mix(mix(float(Blade.Grass), float(Blade.Seeded), step(0.42, clump.add(seed.z.sub(0.5).mul(0.7))).mul(step(0.5, tall))), mix(mix(float(Blade.Grass), float(Blade.Wheat), isWheat), float(Blade.Broad), isRows), step(0.5, field)) as any;
     //  A card in a row crop lies along its row.
     const turned = isRows.mul(field).greaterThan(0.5).select(lines.isAlongZ.select(0.25, 0).add(seed.w.sub(0.5).mul(0.05)).add(0.03), seed.w.mul(0.9).add(0.03));
@@ -231,7 +234,22 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
         .mul(readSunbreak(place) as any)
         .mul(mix(float(1), mix(float(0.7), float(1.28), seed.z), vary))
         .mul(mix(vec3(1), mix(vec3(1.14, 0.95, 0.74), vec3(0.86, 1.05, 1), seed.w), vary))
-        .mul(mix(vec3(1), vec3(0.62, 0.5, 0.4), hem.mul(seed.w.mul(0.5).add(0.5)))) as any;
+        .mul(mix(vec3(1), vec3(0.62, 0.5, 0.4), hem.mul(seed.w.mul(0.5).add(0.5))))
+        //  Broken stalks dry to straw.
+        .mul(mix(vec3(1), isBare ? vec3(1) : vec3(1.42, 1.12, 0.82), isLaid)) as any;
+    //  On the strip behind the burning storm each plant burns down from its root and is left as black stubs.
+    let [tallNow, colorNow, last] = [height, color, gust.mul(near90.add(0.35)) as any];
+    if (canBeMany) {
+        const strip = readStrip(place).toVar() as any;
+        const licks = texture3D(noise, vec3(place.x.div(7), stormUniforms.seconds.mul(0.55), place.y.div(7))).r as any;
+        const isIn = readBlack(strip, ragged).toVar() as any;
+        const eaten = smoothstep(0, 0.45, strip.y.add(seed.z.sub(0.5).mul(0.2))) as any;
+        const hot = isIn.mul(clamp(eaten.oneMinus().mul(0.75).add(smoothstep(4, 0.3, strip.x).mul(0.4)).add(licks.sub(0.5).mul(1.6)), 0, 1)).mul(smoothstep(1, 0.95, strip.y)) as any;
+        tallNow = height.mul(isIn.mul(mix(float(0.25), float(0.8), eaten)).oneMinus());
+        colorNow = color.mul(mix(vec3(1), vec3(0.09, 0.08, 0.075), isIn));
+        //  What burns has no gust of its own to show: below 0 it is how hot it is.
+        last = hot.greaterThan(0.02).select(hot.negate(), last);
+    }
     //  Where it stands is kept as a step from its even place: half floats hold
     //  a few metres to the millimetre, and a mile of land not at all.
     const moved = place.sub(first) as any;
@@ -239,10 +257,10 @@ function makeTable({ parts, rows, seeds }: Laid, middle: any, high: any) {
     const material = new NodeMaterial();
     material.name = "grass table";
     material.fragmentNode = outputStruct(
-        vec4(moved.x, moved.y, (readHeightNode(place) as any).add(windrow.mul(windrow).mul(rakedHigh * 0.8).mul(press.z.mul(0.8).oneMinus())), height),
+        vec4(moved.x, moved.y, (readHeightNode(place) as any).add(windrow.mul(windrow).mul(rakedHigh * 0.8).mul(trod.z)), tallNow),
         //  The last holds two: whole when a car laid it flat, and how pressed it is.
-        vec4(bend.x, bend.y, kind.add(turned), pressed.mul(0.9).add(step(0.5, isFlat))),
-        vec4(color, gust.mul(near90.add(0.35))),
+        vec4(bend.x, bend.y, kind.add(turned), pressed.mul(0.9).add(trod.w)),
+        vec4(colorNow, last),
     ) as never;
     material.depthTest = material.depthWrite = false;
     const quad = new QuadMesh(material);
@@ -308,7 +326,7 @@ function makeSheet(part: Laid["parts"][number], rows: number, table: ReturnType<
     const heading = blown.xy.div(over).toVar() as any;
     //  What a car went over is combed the way it went.
     const along = dot(spread, heading) as any;
-    const flat = mix(spread, heading.mul(along.abs().mul(1.15)).add(spread.sub(heading.mul(along)).mul(0.55)), isLaid) as any;
+    const flat = mix(spread, heading.mul(along.abs().mul(1.15)).add(spread.sub(heading.mul(along)).mul(0.3)), isLaid) as any;
     const goes = heading.mul(sin(angle).mul(up).mul(height)) as any;
     const stands = max(cos(angle).mul(up), up.mul(0.05)).mul(height).mul(isLaid.mul(0.8).oneMinus()) as any;
     //  One that does not stand is drawn in on one spot, so none of it is filled.
@@ -317,8 +335,10 @@ function makeSheet(part: Laid["parts"][number], rows: number, table: ReturnType<
 
     const color = varying(painted.xyz) as any;
     const tip = varying(up) as any;
-    const gust = varying(clamp(painted.w, 0, 1)) as any;
+    const last = varying(clamp(painted.w, canBeMany ? -1 : 0, 1)) as any;
+    const gust = canBeMany ? max(last, 0) : last;
     const trodden = varying(max(fract(blown.w).div(0.9), isLaid.mul(0.5))) as any;
+    const isFlat = varying(isLaid) as any;
     const across = varying(sideAt.x) as any;
     const seenPart = varying(sideAt.y) as any;
     const own = varying(seed.w) as any;
@@ -348,7 +368,7 @@ function makeSheet(part: Laid["parts"][number], rows: number, table: ReturnType<
         const own1 = blade.r.mul(2.3).mul(deep) as any;
         shown = color.mul(mix(own1, float(0.94), far01.mul(kind.greaterThan(2.5).select(0.45, 0.86)))).mul(mix(hue, vec3(1), max(far01.mul(0.7), kind.sub(1).abs().sub(1).abs().oneMinus().max(0).mul(0.6))));
         const seedTint = kind.greaterThan(1.5).select(vec3(1.22, 1.1, 0.92), mix(vec3(1.9, 1.35, 1.0), vec3(1.35, 0.92, 0.8), own)) as any;
-        shown = shown.mul(mix(vec3(1), seedTint, isEar.mul(above.mul(0.8).oneMinus())));
+        shown = shown.mul(mix(vec3(1), seedTint, isEar.mul(above.mul(0.8).oneMinus()).mul(isFlat.mul(0.6).oneMinus())));
         bright = shown.mul(vec3(1, 0.74, 0.34)).mul(tip.mul(0.8).add(0.2)).mul(through.mul(0.85).add(0.05)).mul(above.mul(0.7).oneMinus());
         const jitter = blade.g.sub(0.5).mul(far01.oneMinus()) as any;
         material.normalNode = transformNormalToView(normalize(vec3(faced.x.add(jitter.mul(0.9)), 1, faced.y.sub(jitter.mul(0.7)))));
@@ -381,13 +401,17 @@ function makeSheet(part: Laid["parts"][number], rows: number, table: ReturnType<
         bright = shown.mul(through.mul(0.6).add(0.06));
         material.normalNode = transformNormalToView(normalize(vec3(faced.x, 1, faced.y)));
     }
-    material.colorNode = shown.mul(mix(float(0.9), float(1.3), gust)).mul(mix(vec3(1), vec3(0.66, 0.53, 0.42), trodden)).mul(mix(vec3(1), vec3(1.5, 1.2, 1.05), varying(isLaid) as any));
+    material.colorNode = shown.mul(mix(float(0.9), float(1.3), gust)).mul(mix(vec3(1), vec3(0.66, 0.53, 0.42), trodden)).mul(mix(vec3(1), vec3(0.95, 0.82, 0.66), isFlat));
     //  The closest car's ring is light on the ground: the blades catch some of
     //  it low down, and their tips stand dark in front of it.
-    const fromRing = varying(length(place.sub(vec2(stormUniforms.foot.x, stormUniforms.foot.y))).sub(ringUniforms.radius)) as any;
     const caught = mix(float(0.36), float(0.05), smoothstep(0.05, 0.75, tip)) as any;
-    const ring = smoothstep(1.35, 0.3, fromRing.abs()).mul(0.95).mul(varying(readStroke(place))).add(smoothstep(-7, 0, fromRing).mul(smoothstep(0.4, 0, fromRing)).mul(0.05)).mul(caught) as any;
-    material.emissiveNode = bright.add(ringUniforms.color.mul(ring).mul(ringUniforms.strength)) as any;
+    const drawRing = (out: any, stroke: any) => smoothstep(1.35, 0.3, out.abs()).mul(0.95).mul(stroke).add(smoothstep(-7, 0, out).mul(smoothstep(0.4, 0, out)).mul(0.05)).mul(caught) as any;
+    material.emissiveNode = bright.add(readRings(place, drawRing, (value) => varying(value))) as any;
+    //  It burns at its root, and its tips stand dark in front of that.
+    if (canBeMany) {
+        const hot = max(last.negate(), 0).toVar() as any;
+        material.emissiveNode = (material.emissiveNode as any).mul(hot.oneMinus()).add(readFlame(hot.mul(mix(float(1), float(0.45), tip))).mul(around.w).mul(0.35).mul(smoothstep(0, 0.2, hot)));
+    }
     withNearAir(material);
     const group = new Group();
     const mesh = new Mesh(geometry, material);
@@ -439,7 +463,7 @@ export function createGrass(isBare: boolean) {
     const middle = uniform(new Vector2());
     const high = uniform(0);
     const laid = layOut(isBare ? bareSheets : sheets);
-    const table = makeTable(laid, middle, high);
+    const table = makeTable(laid, middle, high, isBare);
     const drawn = laid.parts.map((part) => makeSheet(part, laid.rows, table, middle, high));
     return {
         objects: drawn.map(({ group }) => group),
@@ -463,8 +487,7 @@ export function createGrass(isBare: boolean) {
                 isAny ||= sheet.group.children[0]?.visible ?? false;
             }
             if (!drawer) return;
-            //  Bare, the sheet the cars press is not kept: a phone's card would carry it to and fro each picture.
-            if (!isBare) drawTracks(drawer);
+            drawTracks(drawer);
             if (isAny) table.draw(drawer);
         },
     };

@@ -19,6 +19,12 @@ function snap(made: Builder, about: number): End {
     return kind < 0.84 ? [about + long, about + long * 0.14, about + made.any(0.05)] : kind < 0.94 ? [about + made.any(0.05), about - long * 0.1, about + long] : [about, about + long, about + made.any(0.06)];
 }
 
+/** What stays in the ground of a board: low, or a run of them stands on the land like a skyline. */
+const asStub = ([a, b, c]: End): End => {
+    const low = (end: number) => 0.08 + Math.max(0, Math.min(1.2, end)) * 0.32;
+    return [low(a), low(b), low(c)];
+};
+
 const timber: Tint = [0.12, 0.094, 0.07];
 const inside: Tint = [0.095, 0.074, 0.054];
 /** A board of the plank scan, where its first seam lies, and a lap of the siding's. */
@@ -95,7 +101,7 @@ export function wall(made: Builder, from: Spot, to: Spot, wide: number, top: (sh
             const panel = Math.min(count - 1, Math.floor((index / strips) * count));
             const high = Math.min(top(index / strips), top((index + 1) / strips));
             const foot = feet[panel] ?? 0;
-            return { share: 0.2 + made.random() * 0.6, foot: foot && snap(made, Math.max(0.3, foot * (0.35 + made.random() * 0.95))), mid: snap(made, Math.max(foot + 0.75, high * (mids[panel] ?? 0.5) + made.any(0.42))) };
+            return { share: 0.2 + made.random() * 0.6, foot: foot && asStub(snap(made, foot * (0.35 + made.random() * 0.95))), mid: snap(made, Math.max(foot + 0.75, high * (mids[panel] ?? 0.5) + made.any(0.42))) };
         });
         const across = (index: number) => Math.min(long, index * boardWide);
         const board = (index: number, layer: 0 | 1 | 2) => {

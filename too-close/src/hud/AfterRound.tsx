@@ -1,18 +1,19 @@
 import { Button, readControlled, readGameSeconds, readLocalPlayer, sendCommand, useWorld, useWorldRead, type World } from "@spawnite/engine";
 import { quickMatch } from "../round/quick";
 import { rounds } from "../round/rounds";
-import { After, findRound, overSeconds, RoundPhase, RoundTrait, StandingTrait } from "../round/roundRecord";
+import { After, findRound, isRoyale, overSeconds, RoundPhase, StandingTrait, readRound } from "../round/roundRecord";
+import { readWays } from "../round/ways";
 import "./startLine.css";
 
-/** The ways out of the final board, or nothing while a round runs. */
+/** The ways out of the final board, or nothing while a round runs. A match of the royale has its own (OutCard.tsx). */
 function readAfter(world: World) {
-    const round = findRound(world)?.get(RoundTrait);
-    if (!round || round.phase !== RoundPhase.Over) return null;
+    const round = readRound(findRound(world));
+    if (!round || round.phase !== RoundPhase.Over || isRoyale(round)) return null;
     const player = readLocalPlayer(world);
     const mine = player && readControlled(world, player, StandingTrait)[0]?.get(StandingTrait);
     return {
         isQuick: round.isQuick,
-        after: (mine?.after ?? After.None) as After,
+        after: readWays(world)?.after ?? After.None,
         //  In a lobby its host alone starts the next one.
         canAgain: round.isQuick || round.starter < 0 || round.starter === mine?.seat,
         seconds: Math.max(0, Math.ceil(round.phaseAt + overSeconds - readGameSeconds(world))),

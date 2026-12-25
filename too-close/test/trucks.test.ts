@@ -75,7 +75,7 @@ it("wears any body in any paint nobody else has, until the count", async () => {
     expect(new Set(driven.map(({ body }) => body)).size).toBe(bodyItems.length);
 });
 
-it("lets who comes into a running storm choose until they drive, but no paint a computer driver wears", async () => {
+it("lets who comes into a running storm choose until they drive, a computer driver's paint too", async () => {
     const storm = await startTestRoom({ game, queue: createTestQueue(), kind: "quick", roomId: requireRoomId("storm") });
     onTestFinished(() => storm.close());
     await storm.joinPage({ name: "Ada" });
@@ -84,7 +84,9 @@ it("lets who comes into a running storm choose until they drive, but no paint a 
     await storm.play(0.5);
     const { paint: driven } = storm.world.query(StandingTrait).map((car) => car.get(StandingTrait)!).find((each) => !each.isPerson)!;
     const free = [...paintItems.keys()].find((paint) => !paintsOf(storm.world).includes(paint))!;
-    expect(await wearPaint(storm, bea, driven)).toMatchObject({ status: "refused", reason: "taken" });
+    expect(await wearPaint(storm, bea, driven)).toMatchObject({ status: "accepted" });
+    //  The computer driver took hers.
+    expect(new Set(paintsOf(storm.world)).size).toBe(paintsOf(storm.world).length);
     expect(await wearPaint(storm, bea, free)).toMatchObject({ status: "accepted" });
     expect(await takeBody(storm, bea, 2)).toMatchObject({ status: "accepted" });
     expect(standingOf(storm, bea)).toMatchObject({ body: 2, paint: free });
@@ -102,6 +104,38 @@ it("gives a paint two ask for at once to one of them", async () => {
     expect(said.map(({ status }) => status).sort()).toEqual(["accepted", "refused"]);
     expect(new Set(paintsOf(room.world)).size).toBe(2);
 });
+
+it("gives a paint that somebody was only given to whoever asks for it, and one they asked for to nobody", async () => {
+    const room = await open();
+    const [ada, bea] = await room.joinPages([{ name: "Ada" }, { name: "Bea" }]);
+    await room.play(0.5);
+    const [adas, beas] = [ada, bea].map((page) => standingOf(room, page).paint);
+    expect(await wearPaint(room, ada, beas!)).toMatchObject({ status: "accepted" });
+    expect([ada, bea].map((page) => standingOf(room, page).paint)).toEqual([beas, adas]);
+    //  Ada asked for hers. Bea has yet to, and does so without a change.
+    expect(await wearPaint(room, bea, beas!)).toMatchObject({ status: "refused", reason: "taken" });
+    expect(await wearPaint(room, bea, adas!)).toMatchObject({ status: "accepted" });
+    expect(await wearPaint(room, ada, adas!)).toMatchObject({ status: "refused", reason: "taken" });
+    //  One who comes into the running round takes no paint from a truck that drives.
+    const [cal] = await room.joinPages([{ name: "Cal" }]);
+    await room.play(0.3);
+    await start(room, ada);
+    await room.playUntil(() => roundOf(room.world).phase === RoundPhase.Storm, { maxSeconds: readySeconds + 1 });
+    holdInput(cal, throttle, 1);
+    await room.play(1);
+    const [dan] = await room.joinPages([{ name: "Dan" }]);
+    await room.play(0.3);
+    expect(await wearPaint(room, dan, standingOf(room, cal).paint)).toMatchObject({ status: "refused", reason: "taken" });
+}, 60_000);
+
+it("has twelve friends in the paints they ask for, whoever was given them", async () => {
+    const room = await open();
+    const pages = await room.joinPages(Array.from({ length: 12 }, (_, index) => ({ name: index === 0 ? "Ada" : `P${index}` })));
+    await room.play(0.5);
+    const wanted = pages.map((_, index) => (index * 5 + 3) % 12);
+    await room.playUntil(Promise.all(pages.map((page, index) => sendCommand(page.world, trucks.commands.choosePaint, { paint: wanted[index]! }))));
+    expect(pages.map((page) => standingOf(room, page).paint)).toEqual(wanted);
+}, 60_000);
 
 it("sounds a horn on the line with Space, anywhere with H, three times a second at most", async () => {
     const room = await open();

@@ -15,22 +15,22 @@
     },
     "dependencies": {
         "@pixiv/three-vrm": "3.6.1",
-        "@spawnite/engine": "0.2.2",
-        "@spawnite/schema": "0.2.2",
-        "@spawnite/ui": "0.2.2",
+        "@spawnite/engine": "0.2.4",
+        "@spawnite/schema": "0.2.4",
+        "@spawnite/ui": "0.2.4",
         "@react-three/drei": "10.7.9",
         "@react-three/fiber": "9.8.2",
-        "three": "npm:@spawnite/three@0.187.0-spawnite.14",
+        "three": "npm:@spawnite/three@0.187.0-spawnite.15",
         "zustand": "5.1.0",
         "three.quarks": "0.18.0",
         "react": "19.3.1",
         "react-dom": "19.3.1"
     },
     "devDependencies": {
-        "@spawnite/bake": "0.2.2",
-        "@spawnite/devtools": "0.2.2",
-        "@spawnite/testing": "0.2.2",
-        "@spawnite/dev-server": "0.2.2",
+        "@spawnite/bake": "0.2.4",
+        "@spawnite/devtools": "0.2.4",
+        "@spawnite/testing": "0.2.4",
+        "@spawnite/dev-server": "0.2.4",
         "typescript": "~6.0.3",
         "oxlint": "1.97.0",
         "vite": "^8.4.1",
@@ -46,14 +46,14 @@
         "@testing-library/dom": "10.4.2",
         "@testing-library/jest-dom": "7.0.1",
         "@react-three/test-renderer": "9.1.1",
-        "@spawnite/cli": "0.2.2",
-        "@spawnite/room": "0.2.2"
+        "@spawnite/cli": "0.2.4",
+        "@spawnite/room": "0.2.4"
     },
     "overrides": {
         "vitest": {
             "vitest": "~5.1.2"
         },
-        "three": "npm:@spawnite/three@0.187.0-spawnite.14"
+        "three": "npm:@spawnite/three@0.187.0-spawnite.15"
     },
     "allowScripts": {
         "esbuild": false,
@@ -75,7 +75,7 @@
                 "physics",
                 "funny"
             ],
-            "tagline": "Everyone chases the same tornado. The closest car scores most.",
+            "tagline": "Get close to the tornado. Too close, and it throws you.",
             "description": "Up to twelve cars chase one tornado across farm country. The closer you drive, the faster you score, and the closest car scores most.\n\nShove a rival into the storm, or get too close and it takes you: up, around and out over the fields. Land and get back in the chase.\n\nInvite friends with a link, or press Quick play to meet other players. Rounds are three minutes.",
             "age": "13+",
             "capture": {
@@ -91,6 +91,6 @@
         }
     },
     "resolutions": {
-        "three": "npm:@spawnite/three@0.187.0-spawnite.14"
+        "three": "npm:@spawnite/three@0.187.0-spawnite.15"
     }
 }

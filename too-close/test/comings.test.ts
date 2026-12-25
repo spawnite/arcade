@@ -6,7 +6,7 @@ import { CarTrait } from "../src/car/car";
 import { driving } from "../src/car/inputs";
 import { game } from "../src/game";
 import { rounds } from "../src/round/rounds";
-import { findRound, Line, readySeconds, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
+import { findRound, Line, readySeconds, readPaid, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
 import { props } from "../src/world/props";
 
 const names = ["Ada", "Bea", "Cal", "Dot", "Eli", "Fay", "Gus", "Hal", "Ivy", "Jon", "Kit", "Lou"];
@@ -55,7 +55,7 @@ it.each([1, 4, 8, 12])("%i people start together, and leave and come back mid-ro
     expect(after).toHaveLength(8);
     expect(new Set(after.map((car) => car.seat)).size).toBe(8);
     if (gone.length > 0) expect(after.every((car) => car.points < 5000)).toBe(true);
-    expect([-1, ...after.map((car) => car.seat)]).toContain(roundOf(room.world).leader);
+    expect([-1, ...after.map((car) => car.seat)]).toContain(readPaid(roundOf(room.world), 0)[0]);
 
     //  One comes back, and drives.
     if (gone.length > 0) {

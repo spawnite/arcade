@@ -10,6 +10,12 @@ export function pickFirst(here: readonly string[], groups: readonly { members: r
     return first.length > 0 ? first : here;
 }
 
+/** Whom the platform sends to a match: everybody it has named for it, but for those it has given up on. */
+export function readSent(match: { assembled: { missingPlayerIds?: readonly string[] } | null; groups: readonly { members: readonly { playerId: string }[] }[] } | null | undefined): string[] {
+    const isGivenUp = new Set(match?.assembled?.missingPlayerIds);
+    return (match?.groups ?? []).flatMap(({ members }) => members.map(({ playerId }) => playerId)).filter((id) => !isGivenUp.has(id));
+}
+
 /** Whether a quick match's count begins now. */
 export function decideStart({ since, sinceShown, isAssembled, isAllShown }: {
     /** Seconds since its first player came. */

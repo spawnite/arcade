@@ -14,6 +14,34 @@
     height: 0.32em;
     background: linear-gradient(90deg, currentcolor calc(var(--left) * 100%), rgb(255 255 255 / 25%) 0);
 }
+/* What the stick is for, over it, until it is moved for the first time. */
+.thumb-stick::before {
+    content: "Drag to steer";
+    position: absolute;
+    bottom: calc(100% + 0.4rem);
+    left: 50%;
+    translate: -50%;
+    font-size: 1rem;
+    font-weight: 700;
+    white-space: nowrap;
+    color: #f3ead9;
+    text-shadow: 0 1px 3px rgb(0 0 0 / 80%);
+    opacity: 0;
+    transition: opacity 0.6s;
+    pointer-events: none;
+}
+.thumb-stick.is-new {
+    /* The stick is faint until it is held, and its word would be with it. */
+    opacity: 1 !important;
+}
+.thumb-stick.is-new::before {
+    opacity: 1;
+}
+/* My place has the picture as a match is decided. Not `visibility`, which would let go of the thumb. */
+:is(.thumb-arc, .thumb-stick).is-ending,
+:is(.thumb-arc, .thumb-stick).is-ending * {
+    opacity: 0 !important;
+}
 /* On its side a phone is held by its ends: the arc comes to where the thumb
    rests, 3rem in from the edge and, where the screen is tall enough, the foot. */
 @media (min-aspect-ratio: 1/1) and (max-height: 600px) {

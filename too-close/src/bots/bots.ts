@@ -18,42 +18,52 @@ import {
     removeTrait,
     setTrait,
     updateEach,
-    writeInput,
+    With,
     createQuery,
     type AuthoritativeStep,
     type Entity,
     type PlayerEntity,
+    type World,
 } from "@spawnite/engine/core";
-import { allCars, CarTrait, resetCar } from "../car/car";
-import { CarMode, type CarState } from "../car/drive";
-import { driving } from "../car/inputs";
+import { allCars, CarTrait, resetCar, tapHorn } from "../car/car";
+import { AutoTrait, isAtWheel, readWheels } from "../car/cars";
+import { CarMode, type CarState, type Controls, restControls, windRadius } from "../car/drive";
+import { readHeavies, readLandRound } from "../car/gone";
 import { mostPlayers } from "../room";
-import { paints } from "../views/car/paints";
+import { paintItems as paints } from "../car/items";
 import {
     findRound,
+    isFilling,
+    isMatchOn,
+    isRoyale,
     Line,
     readPaid,
     readSlot,
+    readStormEnd,
     RoundPhase,
-    RoundTrait,
     StandingTrait,
+    readRound,
 } from "../round/roundRecord";
-import { names, readTemper, restMind, setLuck, think, type SeenCar } from "./think";
-import { makeStormMoment, readStorm } from "../storm/path";
+import { roam } from "./roam";
+import { names, pickChase, readTemper, restMind, setLuck, think, type Mind, type SeenCar } from "./think";
+import { steerClear } from "./steerClear";
+import { royale } from "../royale/numbers";
+import { makeTrail, readClearOf, readTrail } from "../royale/fire";
+import { findNearest, readStorms, type StormMoment } from "../storm/path";
 
 /** Cars in a round: computer drivers fill the empty seats, and the start
  *  line holds people alone until somebody presses Start. */
 export const carsInAll = 8;
 
 /** What a computer driver keeps between ticks, on the room alone. */
-const DriverTrait = defineTrait(
+export const DriverTrait = defineTrait(
     "computerDriver",
     { ...restMind },
     { reach: Reach.Authority },
 );
 const drivers = createQuery(DriverTrait);
 
-const storm = makeStormMoment();
+const storms: StormMoment[] = [];
 
 /** When a person came, on the room alone. */
 const CameTrait = defineTrait("cameIn", { at: 0 }, { reach: Reach.Authority });
@@ -62,7 +72,7 @@ const CameTrait = defineTrait("cameIn", { at: 0 }, { reach: Reach.Authority });
 export interface Yielder {
     seat: number;
     points: number;
-    /** Holds the reading, or leads the board. */
+    /** Holds a storm's reading, or leads the board. */
     isFirst: boolean;
     /** Metres to the nearest person who has it in the picture, Infinity where nobody has. */
     far: number;
@@ -98,7 +108,7 @@ export const staysFor = 15;
 /** The driver that gives its place to a person: one that nobody sees,
  *  and of those the one with the least to lose, whose row is the lowest. With
  *  all of them in somebody's picture nobody goes, until one `must`: then the farthest. The
- *  closest car and the board's first go only where there is no other. */
+ *  closest car of a storm and the board's first go only where there is no other. */
 export function pickYielder<T extends Yielder>(drivers: readonly T[], must: boolean) {
     const unseen = drivers.filter(({ far, isFirst }) => far > seenWithin && (must || !isFirst || drivers.length === 1));
     if (unseen.length > 0) return unseen.sort((a, b) => Number(a.isFirst) - Number(b.isFirst) || a.points - b.points)[0];
@@ -114,7 +124,7 @@ const countHere = (step: AuthoritativeStep) => readPlayers(step.world).filter(is
 type Driver = Yielder & { bot: Entity; name: string; paint: number };
 
 /** The computer drivers here, as the rule for giving way sees them. */
-function readDrivers(step: AuthoritativeStep, isStorm: boolean, leader: number) {
+function readDrivers(step: AuthoritativeStep, isStorm: boolean, leaders: readonly number[]) {
     let most = 0;
     readEach(step.world, allCars, ([, { points }]) => {
         most = Math.max(most, points);
@@ -124,7 +134,7 @@ function readDrivers(step: AuthoritativeStep, isStorm: boolean, leader: number) 
         const standing = readControlled(step.world, bot, CarTrait)[0]?.get(StandingTrait);
         if (!standing) return;
         const { seat, points, name, paint } = standing;
-        all.push({ bot, name, paint, seat, points, isFirst: isStorm && (seat === leader || (points > 0 && points === most)), far: readFar(step, bot) });
+        all.push({ bot, name, paint, seat, points, isFirst: isStorm && (leaders.includes(seat) || (points > 0 && points === most)), far: readFar(step, bot) });
     });
     return all;
 }
@@ -140,9 +150,9 @@ function sendOff(step: AuthoritativeStep, driver: Driver | undefined, isLined: b
 
 /** Makes room for everybody who joined over the most cars, in the step they joined in. The final board
  *  gives up its lowest driver and never its winner, who stays at worst as a thirteenth. */
-function makeRoom(step: AuthoritativeStep, phase: string, leader: number, winner: number, isLined: boolean) {
+function makeRoom(step: AuthoritativeStep, phase: string, leaders: readonly number[], winner: number, isLined: boolean) {
     for (let over = countHere(step) - mostPlayers; over > 0; over--) {
-        const all = readDrivers(step, phase === RoundPhase.Storm, leader);
+        const all = readDrivers(step, phase === RoundPhase.Storm, leaders);
         sendOff(step, phase === RoundPhase.Over ? all.filter(({ seat }) => seat !== winner).sort((a, b) => a.points - b.points)[0] : pickYielder(all, true), isLined);
     }
     partPaints(step);
@@ -178,7 +188,7 @@ function partPaints(step: AuthoritativeStep) {
         worn |= 1 << paint;
     });
     if (!isShared) return;
-    const kept = new Set(readDrivers(step, false, -1).map(({ paint }) => paint));
+    const kept = new Set(readDrivers(step, false, []).map(({ paint }) => paint));
     const people: { car: Entity; paint: number }[] = [];
     readEach(step.world, allCars, ([, { isPerson, paint }], car) => {
         if (isPerson) people.push({ car, paint });
@@ -194,16 +204,19 @@ function partPaints(step: AuthoritativeStep) {
 }
 
 function fillSeats(step: AuthoritativeStep) {
-    const { line, hasDrivers, phase, phaseAt, leader, winner } = findRound(step.world)?.get(RoundTrait) ?? { line: Line.Waiting, hasDrivers: false, phase: RoundPhase.Ready, phaseAt: 0, leader: -1, winner: -1 };
+    //  A match has its own trucks, and says who drives them (royale/seats.ts).
+    if (isMatchOn(readRound(findRound(step.world)))) return;
+    const { line, hasDrivers, phase, phaseAt, paid, winner } = readRound(findRound(step.world)) ?? { line: Line.Waiting, hasDrivers: false, phase: RoundPhase.Ready, phaseAt: 0, paid: [], winner: -1 };
+    const leaders = paid.map(({ seats: [first = -1] }) => first);
     //  The cars still stand on the line in the storm's first step too: whoever came in it came before the storm.
     const isLined = phase === RoundPhase.Ready || (phase === RoundPhase.Storm && phaseAt === readGameSeconds(step));
-    makeRoom(step, phase, leader, winner, isLined);
+    makeRoom(step, phase, leaders, winner, isLined);
     //  The final board keeps whom it lists.
     if (phase === RoundPhase.Over) return;
     const wanted = line === Line.Waiting || !hasDrivers ? 0 : carsInAll;
     const here = countHere(step);
     if (here === wanted) return;
-    const all = readDrivers(step, phase === RoundPhase.Storm, leader);
+    const all = readDrivers(step, phase === RoundPhase.Storm, leaders);
     if (here < wanted) {
         const taken = new Set(all.map(({ name }) => name));
         const name = names.find((each) => !taken.has(each)) ?? "Wren";
@@ -237,17 +250,60 @@ function readFar(step: AuthoritativeStep, bot: Entity) {
     return far;
 }
 
-const seen: SeenCar[] = [];
+/** A truck as the step's rule reads it once for all drivers. */
+interface Driven extends SeenCar {
+    yawRate: number;
+    modeAt: number;
+    boost: number;
+}
+const seen: Driven[] = [];
+const trail = makeTrail();
+
+/** Over this many trucks a driver thinks in every second step only, one half in one and the other in the next, and in
+ *  between it holds the wheel and the gas as they are. */
+const thinksAlways = mostPlayers;
+/** The truck of each driver of a full field that thinks in turn. */
+const trucksIn = new WeakMap<World, Map<Entity, { truck: Entity; lane: number }>>();
+/** The drivers with no record handed: a pass over their minds copies and compares all of them in every step. */
+const everyDriver = createQuery(With(DriverTrait));
+const mindKeys = Object.keys(restMind) as (keyof Mind)[];
+
+/** Sends drivers from a storm with many cars after it to one with few, each as it makes up its mind. */
+function shareOut(step: AuthoritativeStep, round: Parameters<typeof readPaid>[0], now: number) {
+    const meOf = (bot: Entity) => {
+        const seat = readControlled(step.world, bot, StandingTrait)[0]?.get(StandingTrait)?.seat;
+        return seen.find((each) => each.seat === seat);
+    };
+    readEach(step.world, drivers, ([{ chases }], bot) => {
+        const me = meOf(bot);
+        if (me && me.storm !== -1) me.storm = chases;
+    });
+    const after = storms.map((_, storm) => seen.filter((each) => each.storm === storm).length);
+    updateEach(step, drivers, ([mind], bot) => {
+        const me = meOf(bot);
+        if (!me || me.storm === -1 || (storms[mind.chases]?.isUp && (now < mind.thinkAt || me.mode !== CarMode.Ground))) return;
+        const next = pickChase(mind.chases, readPaid(round, mind.chases).includes(me.seat), after, storms, findNearest(storms, me.x, me.z));
+        after[mind.chases]!--;
+        after[next]!++;
+        mind.chases = me.storm = next;
+    });
+}
+
+/** The cars a driver of this storm reckons with: those after it, and any that is in its wind. */
+const pickCompany = (storm: number) =>
+    seen.filter((each) => each.storm === storm || Math.hypot(each.x - storms[storm]!.x, each.z - storms[storm]!.z) < windRadius);
+
+/** A computer driver turns the wheel in the steps a person's key is sent in. */
+const asKey = (value: number) => Math.round(value * 127) / 127;
 
 function driveBots(step: AuthoritativeStep) {
     const now = readGameSeconds(step);
-    const round = findRound(step.world)?.get(RoundTrait);
+    const round = readRound(findRound(step.world));
     if (!round) return;
     const isStorm = round.phase === RoundPhase.Storm;
-    readStorm(round.seed, Math.max(0, now - round.startedAt), storm);
+    readStorms(round, Math.max(0, now - round.startedAt), storms);
     setLuck(round.seed);
     seen.length = 0;
-    const [leader = -1, ...alsoPaid] = readPaid(round);
     let hunted = -1;
     readEach(step.world, allCars, ([car, standing]) => {
         //  For a test alone: every driver goes for the car of this name.
@@ -264,26 +320,73 @@ function driveBots(step: AuthoritativeStep) {
             slamSide: car.slamSide,
             shovedAt: car.shovedAt,
             shovedBy: car.shovedBy,
+            //  Out of a match, it takes nobody's place.
+            storm: standing.isOut ? -1 : standing.storm,
             points: standing.points,
             isPerson: standing.isPerson,
+            yawRate: car.yawRate,
+            modeAt: car.modeAt,
+            boost: car.boost,
         });
     });
-    updateEach(step, drivers, ([mind], bot) => {
-        const [entity] = readControlled(step.world, bot, CarTrait);
-        const car = entity?.get(CarTrait);
-        const seat = entity?.get(StandingTrait)?.seat ?? -1;
-        if (!car) return;
+    const isFull = seen.length > thinksAlways;
+    const turn = Math.round(now * 60);
+    const wheels = readWheels(step.world);
+    const trucks = trucksIn.get(step.world) ?? new Map<Entity, { truck: Entity; lane: number }>();
+    trucksIn.set(step.world, trucks);
+    const isMatch = isRoyale(round);
+    const land = readLandRound(round, now);
+    const isStanding = readHeavies(round, land, readStormEnd(round));
+    if (isMatch) readTrail(round, now - round.startedAt, trail);
+    //  In a match by their own storms nobody goes to another's.
+    const isBound = isMatch && royale.pays === "own";
+    if (storms.length > 1 && !isBound) shareOut(step, round, now);
+    const companies: (SeenCar[] | undefined)[] = [];
+    const readCompany = (storm: number) => (companies[storm] ??= pickCompany(storm));
+    const honking: Entity[] = [];
+    readEach(step.world, everyDriver, (_, bot) => {
+        const own = trucks.get(bot);
+        const wheel = isFull && own && (turn + own.lane) % 2 !== 0 ? wheels.get(own.truck) : undefined;
+        if (wheel) {
+            wheel.holds = wheel.wants;
+            wheel.at = now;
+            return;
+        }
+        const [entity] = readControlled(step.world, bot, StandingTrait);
+        const standing = entity?.get(StandingTrait);
+        const seat = standing?.seat ?? -1;
+        const me = seen.find((each) => each.seat === seat);
+        if (!me) return;
+        const car = { position: me, velocity: { x: me.vx, z: me.vz }, yaw: me.yaw, yawRate: me.yawRate, mode: me.mode, modeAt: me.modeAt, boost: me.boost };
+        const kept = bot.get(DriverTrait);
+        if (!kept) return;
+        const mind = { ...kept };
+        if (isBound && standing) mind.chases = standing.storm;
+        //  The next round, or a list that got shorter, has no such storm.
+        if (!storms[mind.chases]) mind.chases = 0;
         if (hunted >= 0 && mind.lane < 4) Object.assign(mind, { rival: hunted, side: mind.lane % 2 ? 1 : -1, nextSlamAt: Math.min(mind.nextSlamAt, now + 1.5) });
-        const wanted = think(mind, car, seat, seen, storm, leader, isStorm, now, alsoPaid);
-        const write = <T,>(handle: T, value: number | boolean) =>
-            writeInput(step, bot, { handle, value } as never);
-        write(driving.inputs.throttle, wanted.throttle);
-        write(driving.inputs.steer, wanted.steer);
-        write(driving.inputs.boost, wanted.boost);
-        write(driving.inputs.drift, wanted.drift);
-        write(driving.inputs.slamLeft, wanted.slamLeft);
-        write(driving.inputs.slamRight, wanted.slamRight);
+        const isPerson = readTrait(bot, PlayerTrait)?.role !== Role.Bot;
+        const write = (wanted: Controls) => {
+            if (mindKeys.some((key) => kept[key] !== mind[key])) setTrait(step, bot, DriverTrait, mind);
+            const { throttle, steer, boost, drift, slamLeft, slamRight } = wanted;
+            const next = { throttle: asKey(throttle), steer: asKey(steer), boost, drift, slamLeft, slamRight };
+            if (!isPerson) {
+                trucks.set(bot, { truck: entity!, lane: mind.lane });
+                const last = wheels.get(entity!);
+                wheels.set(entity!, { at: now, holds: last && isAtWheel(last, now) ? last.wants : restControls, wants: next });
+            } else if (entity!.has(AutoTrait)) setTrait(step, entity!, AutoTrait, next);
+            else addTrait(step, entity!, AutoTrait, next);
+        };
+        if (isFilling(round)) {
+            const roaming = roam(mind, car, seat, seen, now);
+            if (roaming.horn && !isPerson) honking.push(entity!);
+            write(roaming);
+            return;
+        }
+        const [leader = -1, ...alsoPaid] = readPaid(round, mind.chases);
+        write(steerClear(car, think(mind, car, seat, storms.length > 1 ? readCompany(mind.chases) : seen, storms, leader, isStorm, now, alsoPaid, isMatch ? readClearOf(trail, mind.nerveNow) : 0, isFull && !isPerson ? 2 : 1), isStanding));
     });
+    for (const entity of honking) tapHorn(step, entity);
 }
 
 export const bots = definePlugin(() => ({

@@ -7,11 +7,13 @@ import { isFilm } from "../film";
 import { shown, type ShownCar } from "../scene";
 import { Engines } from "./engines";
 import { recordHeldSound, type Driver } from "./heldSound";
+import { Finale } from "./finale";
 import { Horns } from "./horns";
 import { Impacts } from "./impacts";
 import { clamp, findCar, Mix, readPan } from "./mix";
 import { Road } from "./road";
 import { Receiver } from "./receiver";
+import { wakeSound } from "./wake";
 import { Weather } from "./weather";
 
 export class ChaseSound {
@@ -21,10 +23,12 @@ export class ChaseSound {
     private readonly impacts: Impacts;
     private readonly horns: Horns;
     private readonly stopHearing: () => void;
+    private readonly stopWaking: () => void;
     private readonly leans = new Map<number, GainNode>();
     private warning = -1;
     private readonly road: Road;
     private readonly receiver: Receiver;
+    private readonly finale: Finale;
     private lastMixTime = -1;
 
     constructor(destination: AudioNode, recording = isFilm) {
@@ -35,8 +39,10 @@ export class ChaseSound {
         this.horns = new Horns(this.mix);
         this.road = new Road(this.mix);
         this.receiver = new Receiver(this.mix, recording);
+        this.finale = new Finale(this.mix);
         this.mix.loadCues();
         this.stopHearing = hear((note) => this.play(note));
+        this.stopWaking = wakeSound(this.mix.context);
         if (import.meta.env?.DEV && this.mix.context instanceof AudioContext) {
             const { context, recording: out = this.mix.out } = this.mix;
             Object.assign(window, { soundDev: { context, out, clap: () => clap(context, out) } });
@@ -92,11 +98,11 @@ export class ChaseSound {
         this.lean(threat, mine);
     }
 
-    private play({ kind, seat, by, isWall, isSeen, prop, tone }: ChaseNote) {
+    private play({ kind, seat, by, isWall, isSeen, prop, tone, left }: ChaseNote) {
         const { mine } = shown;
         if (!mine) return;
         if (kind === ChaseEvent.Called && tone) {
-            this.receiver.call(tone);
+            this.receiver.call(tone, left);
         } else if (kind === ChaseEvent.WindUp) {
             const car = findCar(seat);
             if (!car || (car.isMine ? this.warning !== -1 : isAimedAt(car, mine))) return;
@@ -124,6 +130,7 @@ export class ChaseSound {
         this.mix.setSceneLevel(!mine ? 0 : shown.phase === RoundPhase.Over ? 0.48 : 1);
         if (mine) this.receiver.prime();
         this.horns.step();
+        this.mix.loadSecond();
         // Prime the loops before the first gesture. A suspended clock can
         // advance briefly before the browser reports the running state.
         if (!mine || (!this.mix.running && this.lastMixTime === context.currentTime)) return;
@@ -135,10 +142,12 @@ export class ChaseSound {
         this.impacts.step(mine);
         this.warn(mine);
         this.receiver.step();
+        this.finale.step();
     }
 
     dispose() {
         this.stopHearing();
+        this.stopWaking();
         this.mix.dispose();
     }
 }

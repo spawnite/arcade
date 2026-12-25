@@ -1,0 +1,22 @@
+/* Where the match's clock stands once it runs. */
+.wait-line {
+    position: absolute;
+    left: 50%;
+    top: calc(var(--unit) * 1.5 + var(--top, 0px));
+    transform: translateX(-50%);
+    text-align: center;
+    white-space: nowrap;
+}
+.wait-words {
+    font-size: calc(var(--unit) * 4);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+@media (max-aspect-ratio: 1/1) {
+    .wait-line {
+        top: var(--head);
+    }
+    .chase.is-touch .wait-line {
+        top: max(9vh, calc(4.5rem + var(--top)));
+    }
+}

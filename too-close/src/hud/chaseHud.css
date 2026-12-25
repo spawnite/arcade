@@ -92,6 +92,9 @@
 .chase-row.is-lead .chase-row-rate {
     display: block;
 }
+.chase-row.is-elsewhere .chase-row-rate {
+    opacity: 0.5;
+}
 .chase-row.is-mine.is-pale .chase-row-rate {
     background: #14100b;
 }
@@ -187,6 +190,12 @@
     color: #ffc46b;
 }
 /* In the clock's own place, clear of the storm and the car. */
+.chase-call[data-tone="another"] {
+    top: 27%;
+    font-size: calc(var(--unit) * 6);
+    letter-spacing: -0.01em;
+    color: #ffc46b;
+}
 .chase-call[data-tone="last"] {
     top: calc(var(--unit) * 0.8);
     transform: none;
@@ -393,6 +402,19 @@
     padding-bottom: calc(var(--unit) * 0.3);
     border-bottom: calc(var(--unit) * 0.28) solid var(--paint);
 }
+/* In the lobby a name keeps to its own place in the row. */
+.chase.is-lined .chase-tag-name {
+    display: flex;
+    gap: 0.3em;
+    max-width: var(--most);
+}
+.chase.is-lined .chase-tag .chase-name {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+.chase.is-lined .chase-tag.is-waited {
+    opacity: 0.65;
+}
 .chase-run {
     position: absolute;
     left: 0;
@@ -422,9 +444,14 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    padding: max(calc(var(--unit) * 4.6), calc(var(--game-inset-top-left-height, 0px) + var(--unit) * 0.7)) calc(var(--unit) * 5) calc(var(--unit) * 4.6);
+    --over-top: max(calc(var(--unit) * 4.6), calc(var(--game-inset-top-left-height, 0px) + var(--unit) * 0.7));
+    padding: var(--over-top) calc(var(--unit) * 5) calc(var(--unit) * 4.6);
     background: linear-gradient(100deg, rgb(12 15 17 / 74%), rgb(12 15 17 / 44%) 40%, transparent 66%);
     opacity: 0;
+}
+.chase-over {
+    /* The lines over the rows, with the room under them. */
+    --heads: calc(var(--unit) * 9.85);
 }
 .chase.is-over .chase-over {
     opacity: 1;
@@ -455,10 +482,10 @@
 .chase-over-row {
     display: flex;
     align-items: center;
-    /* Twelve fit as eight do, over the buttons. */
-    height: calc(var(--unit) * min(3.3, 26 / var(--rows)));
+    /* Twelve fit as eight do, over the buttons, and in a low window too. */
+    height: min(calc(var(--unit) * min(3.3, 26 / var(--rows))), calc(var(--each) - var(--unit) * 0.45));
     margin-bottom: calc(var(--unit) * 0.45);
-    font-size: calc(var(--unit) * 2.2);
+    font-size: min(calc(var(--unit) * 2.2), calc(var(--each) * 0.85));
 }
 .chase-over-rank {
     width: calc(var(--unit) * 3.3);
@@ -472,6 +499,8 @@
     --bars: calc(var(--unit) * 26);
     --gap: calc(var(--unit) * 0.7);
     --more: clamp(0px, calc(var(--widest, 0px) + var(--gap) - var(--name)), var(--most));
+    /* What the heading and the buttons at the foot leave each row: mine takes a fifth more. */
+    --each: calc((100dvh - var(--over-top) - var(--unit) * 9.85 - var(--heads)) / (var(--rows) + 0.2));
 }
 .chase-over-name {
     box-sizing: border-box;
@@ -501,8 +530,8 @@
 }
 /* Your own row, found at a glance among twelve. */
 .chase-over-row.is-mine {
-    height: calc(var(--unit) * min(4.2, 31 / var(--rows)));
-    font-size: calc(var(--unit) * 2.7);
+    height: min(calc(var(--unit) * min(4.2, 31 / var(--rows))), calc(var(--each) * 1.2 - var(--unit) * 0.45));
+    font-size: min(calc(var(--unit) * 2.7), calc(var(--each) * 1.05));
 }
 @media (prefers-reduced-motion: reduce) {
     .chase.is-over .chase-over-bar {
@@ -587,6 +616,13 @@
 .chase-run.is-up > .chase-run-times {
     transform-origin: 0 100%;
 }
+/* In a match my place stands right over it. */
+.chase.is-royale .chase-run.is-up > * {
+    transform-origin: 100% 0;
+}
+.chase.is-royale .chase-run.is-up > .chase-run-times {
+    transform-origin: 0 0;
+}
 @keyframes chase-up {
     from {
         scale: var(--pop, 1.9);
@@ -638,6 +674,7 @@
 
 /* The storm is behind: which way to turn. */
 .chase-find {
+    --paint: transparent;
     position: absolute;
     top: 40%;
     display: flex;
@@ -671,6 +708,52 @@
     width: calc(var(--unit) * 4.4);
     height: calc(var(--unit) * 4.4);
     background: #f3ead9;
+}
+/* The storm I am not on. */
+.chase-far .chase-find-funnel {
+    width: calc(var(--unit) * 3);
+    height: calc(var(--unit) * 3);
+}
+.chase-far-name {
+    font-size: calc(var(--unit) * 1.65);
+    font-weight: 800;
+    border-bottom: calc(var(--unit) * 0.28) solid var(--paint);
+}
+.chase-far-name:empty {
+    display: none;
+}
+.chase-far-metres {
+    font-size: calc(var(--unit) * 1.65);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.chase-far-words {
+    white-space: nowrap;
+}
+.chase-find:not(.chase-far, .is-told) .chase-far-words {
+    display: none;
+}
+.chase-far[data-side="in"] {
+    left: 0;
+    top: 0;
+    gap: calc(var(--unit) * 0.5);
+}
+.chase-far[data-side="in"] .chase-find-way {
+    display: none;
+}
+.chase-find[data-side="right"] .chase-far-words {
+    text-align: right;
+}
+.chase-far.is-second {
+    margin-top: calc(var(--unit) * 6);
+}
+.chase-far.is-coming .chase-find-funnel {
+    animation: chase-coming 0.5s ease-in-out infinite alternate;
+}
+@keyframes chase-coming {
+    from {
+        opacity: 0.35;
+    }
 }
 .chase.is-lined .chase-find,
 .chase.is-over .chase-find {
@@ -710,7 +793,8 @@
         top: calc(var(--head) + var(--unit) * 11.5);
     }
     .chase-call[data-tone="left"],
-    .chase-call[data-tone="joined"] {
+    .chase-call[data-tone="joined"],
+    .chase-call[data-tone="another"] {
         top: calc(var(--head) + var(--unit) * 25);
     }
     .chase-call[data-tone="joined"] {
@@ -817,11 +901,15 @@
    code shows them by their style. */
 @media (min-aspect-ratio: 1/1) and (max-height: 600px) {
     .chase.is-touch .chase-board {
-        left: max(calc(4.5rem + var(--left)), calc(var(--game-inset-top-left-width, 0px) + 0.75rem));
+        left: max(calc(4.5rem + var(--left)), calc(var(--game-inset-top-left-width, 13.5rem) + 0.75rem));
         top: calc(0.5rem + var(--top));
     }
-    .chase.is-touch .chase-row:nth-child(n + 6):not(.is-mine),
-    .chase.is-touch .chase-row:nth-child(5):has(~ .is-mine) {
+    /* In the middle, or beside the board where that reaches so far: on a small phone outside the app. */
+    .chase.is-touch:not(.is-royale) .chase-clock {
+        left: max(50%, calc(var(--game-inset-top-left-width, 13.5rem) + 0.75rem + var(--unit) * 20.5));
+    }
+    .chase.is-touch:not(.is-royale) .chase-row:nth-child(n + 7):not(.is-mine),
+    .chase.is-touch:not(.is-royale) .chase-row:nth-child(6):has(~ .is-mine) {
         display: none !important;
     }
     .chase.is-touch .chase-state-name {
@@ -863,7 +951,7 @@
     }
     /* In the middle of the page, or beside the board where that would lie on its scores. */
     .chase.is-touch .chase-moment {
-        --beside: calc(max(calc(4.5rem + var(--left)), calc(var(--game-inset-top-left-width, 0px) + 0.75rem)) + var(--unit) * 16.5);
+        --beside: calc(max(calc(4.5rem + var(--left)), calc(var(--game-inset-top-left-width, 13.5rem) + 0.75rem)) + var(--unit) * 16.5);
         --edge: calc(1rem + var(--right));
         display: grid;
         grid-template-columns: minmax(var(--beside), 1fr) auto minmax(var(--edge), 1fr);
@@ -878,9 +966,9 @@
     /* The rows have the height, and the ways out the right thumb's corner. */
     .chase.is-touch .chase-over-row,
     .chase.is-touch .chase-over-row.is-mine {
-        height: min(1.6rem, calc((100dvh - 5.25rem - var(--top) - var(--under)) / var(--rows) - 2px));
+        height: min(1.6rem, calc((100dvh - var(--lines, 5.25rem) - var(--top) - var(--under)) / var(--rows) - 2px));
         margin-bottom: 2px;
-        font-size: min(1.05rem, calc((100dvh - 5.25rem - var(--top) - var(--under)) / var(--rows) - 3px));
+        font-size: min(1.05rem, calc((100dvh - var(--lines, 5.25rem) - var(--top) - var(--under)) / var(--rows) - 3px));
     }
     .chase.is-touch .chase-over-row.is-mine {
         background: rgb(243 234 217 / 16%);
@@ -896,8 +984,150 @@
     }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 330px) {
-    .chase.is-touch .chase-row:nth-child(n + 5):not(.is-mine),
-    .chase.is-touch .chase-row:nth-child(4):has(~ .is-mine) {
+    .chase.is-touch:not(.is-royale) .chase-row:nth-child(n + 6):not(.is-mine),
+    .chase.is-touch:not(.is-royale) .chase-row:nth-child(5):has(~ .is-mine) {
         display: none !important;
     }
+}
+
+/* A match of the royale: the trucks around mine with the line between in and out,
+   and under the clock, at every second, on which side of it I am. */
+.chase:not(.is-royale) .chase-plate,
+.chase.is-lined .chase-plate,
+.chase.is-over .chase-plate {
+    display: none;
+}
+.chase-plate {
+    position: absolute;
+    left: 50%;
+    top: calc(var(--unit) * 5.9);
+    display: flex;
+    align-items: center;
+    gap: calc(var(--unit) * 0.9);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: calc(var(--unit) * 2);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+.chase-plate-chip {
+    padding: calc(var(--unit) * 0.42) calc(var(--unit) * 0.8);
+    font-size: calc(var(--unit) * 3);
+    font-weight: 900;
+    line-height: 0.9;
+    text-shadow: none;
+    color: #14110c;
+    background: #f3ead9;
+}
+/* The largest thing at the edge of a computer's screen: my place, and what it is worth. */
+@media (min-aspect-ratio: 1/1) {
+    .chase:not(.is-touch) .chase-plate {
+        font-size: calc(var(--unit) * 2.3);
+    }
+    .chase:not(.is-touch) .chase-plate-chip {
+        font-size: calc(var(--unit) * 3.7);
+    }
+}
+.chase-plate[data-state="out"] .chase-plate-chip {
+    color: #f3ead9;
+    background: rgb(10 12 12 / 78%);
+}
+.chase.is-later .chase-call[data-tone="count"] {
+    visibility: hidden;
+}
+/* Under the microphone's button, which stands 60 px down from the corner also where no app tells of it. */
+.chase.is-royale .chase-board {
+    display: flex;
+    flex-direction: column;
+    top: max(4.25rem, calc(var(--unit) * 2), calc(var(--game-inset-top-left-height, 0px) + var(--unit) * 0.7));
+}
+.chase.is-royale.is-touch .chase-board {
+    top: max(calc(4.25rem + var(--top)), calc(var(--game-inset-top-left-height, 0px) + 0.5rem));
+}
+.chase.is-royale .chase-row {
+    flex: none;
+    height: var(--row-tall);
+    margin-bottom: 1px;
+    font-size: max(0.75rem, calc(var(--unit) * 1.5));
+    line-height: 1;
+}
+.chase.is-royale .chase-row.is-mine {
+    height: calc(var(--row-tall) * 1.2);
+    font-size: max(0.8125rem, calc(var(--unit) * 1.7));
+}
+.chase.is-royale .chase-row.is-gone:not(.is-mine) > :not(.chase-row-fill) {
+    opacity: 0.55;
+}
+.chase-cut {
+    flex: none;
+    height: calc(var(--unit) * 0.4);
+    margin: calc(var(--unit) * 0.35) 0 calc(var(--unit) * 0.45);
+    background: #f3ead9;
+    box-shadow: 0 0 0 1px rgb(8 10 10 / 60%);
+}
+.chase-row-place {
+    display: none;
+}
+.chase.is-royale .chase-row-place {
+    position: relative;
+    display: block;
+    flex: none;
+    width: calc(var(--unit) * 2.5);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The round map, and in words how many storms there are and whom they pay. */
+.chase-map {
+    position: absolute;
+    top: calc(var(--unit) * 2);
+    right: calc(var(--unit) * 2);
+    width: calc(var(--unit) * 17);
+    text-align: center;
+}
+.chase:not(.is-royale) .chase-map,
+.chase.is-lined .chase-map,
+.chase.is-over .chase-map,
+.chase:not(.is-royale) .chase-flag,
+.chase.is-lined .chase-flag,
+.chase.is-over .chase-flag {
+    display: none;
+}
+.chase-map-round {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+}
+.chase.is-touch .chase-map {
+    width: calc(var(--unit) * 14);
+}
+/* Clear of the plate under it. */
+.chase.is-royale .chase-clock.is-near {
+    font-size: calc(var(--unit) * 4);
+}
+
+.chase-line-mark {
+    display: none;
+    position: absolute;
+    left: calc(var(--unit) * -2.2);
+    bottom: 0;
+    width: calc(var(--unit) * 4.4);
+}
+.chase-line-mark > svg {
+    display: block;
+}
+.chase.is-royale .chase-line-mark {
+    display: block;
+}
+.chase.is-royale .chase-line-funnel {
+    display: none;
+}
+
+/* Nothing here pays a truck that is out. */
+.chase.is-out .chase-state,
+.chase.is-out .chase-line {
+    visibility: hidden;
+}
+.chase-call.is-in[data-tone="joined"] {
+    text-wrap: balance;
 }

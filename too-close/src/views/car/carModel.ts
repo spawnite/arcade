@@ -79,7 +79,8 @@ export async function loadPlain(address: string) {
     const orders = packed && (await startJob("plain", packed));
     if (!orders) throw new Error(`${address} was not read.`);
     return (name: string, whole: InstancedBufferGeometry, part: number) => {
-        const order = orders[name];
+        //  "*" is the one truck in a file of its own.
+        const order = orders[name.startsWith("*") ? (Object.keys(orders).find((each) => each.endsWith(name.slice(1))) ?? name) : name];
         if (!order) throw new Error(`${address} lacks ${name}. Run tools/plainCars.mjs again.`);
         const mesh = Object.fromEntries(Object.entries(whole.attributes).map(([key, { array }]) => [key, array])) as unknown as PackedMesh;
         return { mesh, order, part };

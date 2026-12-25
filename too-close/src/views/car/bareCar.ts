@@ -3,11 +3,12 @@ import {
     abs, atan, attribute, cameraPosition, clamp, cos, dot, float, floor, Fn, If, int, length, max, min, mix, normalGeometry, normalize, positionGeometry,
     positionWorld, pow, reflect, select, sign, sin, smoothstep, sqrt, step, texture, transformNormalToView, uniform, varying, varyingProperty, vec2, vec3, vec4,
 } from "three/tsl";
-import { cornerGoes, lampGoes, readRow, Row, sideGoes, turnBy } from "./carData";
-import { axleFront, axleRear, instrument, tireRadius } from "./carShape";
+import { cornerGoes, lampGoes, readName, readNumber, readRow, Row, sideGoes, turnBy } from "./carData";
+import { axleFront, axleRear, instrument, litCode, litGlow, tireRadius } from "./carShape";
 import { ink, is, type joinTruck } from "./bareJoin";
 import { mudColor } from "./carSkin";
 import { round } from "./mirror";
+import type { Hinge } from "./trucks/kind";
 
 //  A whole truck in one draw, for the plainest level: its skin, what is bolted
 //  on, its panes and its wheels are one shape under one short shader. What does
@@ -30,7 +31,7 @@ const turnTo = (v: Any, angle: Any) => vec3(v.x.mul(cos(angle)).add(v.z.mul(sin(
 const rollTo = (v: Any, angle: Any) => vec3(v.x.mul(cos(angle)).add(v.y.mul(sin(angle))), v.y.mul(cos(angle)).sub(v.x.mul(sin(angle))), v.z) as Any;
 
 /** `words` holds the numbers in its first 768 rows and the names under them, of 2048 (carsView.ts). */
-export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Texture }, neckless: readonly [number, number, number]) {
+export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Texture }, neckless: readonly [number, number, number], own: { hinge?: Hinge | undefined; foldsSwings?: boolean | undefined } = {}) {
     const material = new MeshLambertNodeMaterial();
     const foot = uniform(new Vector3(...neckless)) as Any;
     const vWay = varyingProperty("vec4", "vBareWay") as Any;
@@ -70,6 +71,10 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
                 If(about(10), () => {
                     p.assign(select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), vec3(at.x.add(loose.z).add(at.z.mul(loose.w)), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(loose.w)))));
                 });
+                //  The tire on the rack makes room for what a driver straps on: all of it but the rack's own post, 1.865 up beside it.
+                If(broken.z.greaterThan(1.5).and(rig.lessThan(0.5)).and(at.y.greaterThan(select(at.x.greaterThan(-0.595), float(1.79), float(1.803)))).and(vec2(at.x.add(0.16), at.z.sub(0.42)).length().lessThan(0.49)).and(at.x.greaterThan(-0.585).or(at.y.sub(1.865).abs().greaterThan(0.007))), () => {
+                    p.assign(vec3(0, 0.75, 0.2));
+                });
                 If(about(12).and(side.greaterThan(sideGoes.trim)), () => {
                     p.assign(vec3(0, 0.75, 0.2));
                 });
@@ -98,6 +103,11 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
                     });
                     p.assign(q.mul(mix(0.52, 1, smoothstep(0.05, 0.4, mast.x))).add(vec3(0, lift, 0)).add(foot));
                 });
+                //  What a driver straps on stands alone: the folded instrument is out of sight until it opens.
+                const isCase = rig.greaterThan(3.5).and(rig.lessThan(8.5)).or(about(16)) as Any;
+                If(broken.z.abs().greaterThan(1.5).and(isCase), () => {
+                    p.assign(mix(foot, p, select(broken.z.lessThan(0), smoothstep(0.68, 0.86, mast.x), smoothstep(0, 0.12, mast.x))));
+                });
                 //  A bumper off one bracket swings about the other.
                 If(rig.greaterThan(0.5).and(rig.lessThan(2.5)), () => {
                     const hang = select(about(1), loose.x, loose.y).toVar() as Any;
@@ -108,7 +118,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
             });
             //  Dents: the nose and the tail pushed in, the flanks folded, a corner
             //  driven in on itself, a roof pulled down over a side that gave.
-            const luck = sin(readRow(Row.Worn).w.mul(12.9).add(4.1)).mul(437.5).fract().abs().toVar() as Any;
+            const luck = sin(readNumber(readRow(Row.Worn).w).mul(12.9).add(4.1)).mul(437.5).fract().abs().toVar() as Any;
             const under = smoothstep(1.55, 1.0, p.y) as Any;
             const nose = smoothstep(-1.15, -2.2, p.z).mul(hurt.x).mul(under).toVar() as Any;
             const tail = smoothstep(1.1, 2.2, p.z).mul(hurt.y).mul(under).toVar() as Any;
@@ -136,6 +146,15 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
                 p.assign(turnTo(vec3(v.x, v.y.sub(v.z.mul(broken.x.abs()).mul(0.07)), v.z), broken.x).add(pin));
                 n.assign(turnTo(n, broken.x));
             });
+            //  What a sold truck alone has: a part that turns about its own upright hinge.
+            if (own.hinge) {
+                const { pivot, angle } = own.hinge(at, rig, readRow(Row.Wind));
+                If(rig.greaterThan(13.5).and(rig.lessThan(15.5)), () => {
+                    p.assign(turnTo(p.sub(pivot), angle).add(pivot));
+                    n.assign(turnTo(n, angle));
+                    if (own.foldsSwings) If(broken.z.greaterThan(0.5), () => { p.assign(vec3(0, 0.75, 0.2)); });
+                });
+            }
         });
 
         //  Where it stands, by the rows of its body or of its own wheel.
@@ -150,16 +169,19 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
         const color = tone.rgb.mul(tone.rgb).toVar() as Any;
         const glow = vec3(0).toVar() as Any;
         const gloss = make.w.toVar() as Any;
-        const mark = worn.w;
+        const mark = readNumber(worn.w);
+        const nameOf = readName(worn.w);
         const isPale = select(tint.w.greaterThan(9.5), float(1), float(0)) as Any;
         const isLit = step(taken, lampGoes) as Any;
         const tone4 = float(0).toVar() as Any;
         If(part.lessThan(0.5), () => {
             //  One panel came off another car.
             const isOdd = tint.w.mod(10).sub(code).abs().lessThan(0.5).and(code.greaterThan(0.5)).toVar() as Any;
-            color.assign(select(isOdd, mix(vec3(0.15, 0.145, 0.14), vec3(0.34, 0.335, 0.31), isPale), tint.rgb));
+            //  A panel the maker gave a color of its own keeps it: white takes the driver's paint.
+            const own = select(min(min(tone.r, tone.g), tone.b).greaterThan(0.98), tint.rgb, color).toVar() as Any;
+            color.assign(select(isOdd, mix(vec3(0.15, 0.145, 0.14), vec3(0.34, 0.335, 0.31), isPale), own));
             //  Dark ink on a pale door, pale ink on a dark one.
-            tone4.assign(select(select(isOdd, isPale, dot(tint.rgb, vec3(0.3, 0.6, 0.1))).greaterThan(0.42), float(0.03), float(0.69)));
+            tone4.assign(select(select(isOdd, isPale, dot(own, vec3(0.3, 0.6, 0.1))).greaterThan(0.42), float(0.03), float(0.69)));
         }).ElseIf(part.lessThan(1.5), () => {
             const own = pow(tint.rgb.div(max(max(tint.r, tint.g), max(tint.b, 0.05))), vec3(1.6)) as Any;
             tone4.assign(0.05);
@@ -180,6 +202,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
             });
             If(as(6), () => { glow.assign(vec3(0.05, 0.56, 0.26)); });
             If(as(8), () => { glow.assign(vec3(3.4, 2.3, 1.05).mul(lamps.y.mul(0.8).add(0.2)).mul(0.5)); });
+            If(as(litCode), () => { glow.assign(color.mul(litGlow * 0.8)); });
             If(as(10), () => { color.assign(vec3(0.6, 0.58, 0.5)); });
             If(as(11).or(as(12)), () => { glow.assign(own.mul(mast.x.mul(mast.x)).mul(select(as(12), float(5), float(1.9))).add(0.05)); });
         }).ElseIf(part.lessThan(2.5), () => {
@@ -209,7 +232,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
         vColor.assign(vec4of(color, tone.a));
         vGlow.assign(vec4of(glow, make.y.mul(worn.x)));
         //  Its cell on the sheet of numbers and names, whose first row is at the top.
-        const cell = select(kind.equal(ink.name), vec2(mark.mod(2).div(2), floor(mark.div(2)).add(4).mul(128).add(768).div(2048)), vec2(mark.mod(4).div(4), floor(mark.div(4)).mul(256).div(2048))) as Any;
+        const cell = select(kind.equal(ink.name), vec2(nameOf.mod(2).div(2), floor(nameOf.div(2)).add(4).mul(128).add(768).div(2048)), vec2(mark.mod(4).div(4), floor(mark.div(4)).mul(256).div(2048))) as Any;
         const size = select(kind.equal(ink.name), vec2(1 / 2, 128 / 2048), vec2(1 / 4, 256 / 2048)) as Any;
         const spot = vec2(held.x, held.y.oneMinus()) as Any;
         vInk.assign(vec4of(held.x, held.y, cell.add(spot.mul(size))));

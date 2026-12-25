@@ -2,7 +2,7 @@
 
 Browser games made with [Spawnite](https://spawnite.com), with their full source.
 
-- [Too Close](too-close/): everyone chases the same tornado, and the closest car scores most
+- [Too Close](too-close/): 32 trucks, four tornadoes. Drive close to yours to stay in.
 
 Each folder is one game as it was published. It is pinned to the engine version it was built with, and it is not kept up to date.
 

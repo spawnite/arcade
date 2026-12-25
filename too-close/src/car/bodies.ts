@@ -33,6 +33,10 @@ export interface Body {
     mode: number;
     /** What it gives way with: 1 for a car, 0 for one nothing moves. */
     gives: number;
+    /** Thrown by a storm and not down yet: nothing on the land stops it. */
+    isThrown: boolean;
+    /** A truck that is out of a match: it and one that is still in go through each other. */
+    isGhost: boolean;
     /** Seconds it has leaned on another car. */
     leans: number;
     isLeaning: boolean;
@@ -40,7 +44,7 @@ export interface Body {
     left: number;
 }
 
-export const makeBody = (): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawRate: 0, mode: CarMode.Ground, gives: 1, leans: 0, isLeaning: false, left: 0 });
+export const makeBody = (): Body => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawRate: 0, mode: CarMode.Ground, gives: 1, isThrown: false, isGhost: false, leans: 0, isLeaning: false, left: 0 });
 
 type Place = Pick<Body, "x" | "z" | "yaw">;
 
@@ -116,7 +120,7 @@ export function partBodies(bodies: readonly Body[], count: number, seconds: numb
 }
 
 function meet(a: Body, b: Body, seconds: number, isFirst: boolean) {
-    if (a.mode === CarMode.Lifted || b.mode === CarMode.Lifted) return false;
+    if (a.isGhost !== b.isGhost || a.mode === CarMode.Lifted || b.mode === CarMode.Lifted) return false;
     const dx = a.x - b.x;
     const dz = a.z - b.z;
     const over = Math.abs(a.y - b.y) - tall;
@@ -165,6 +169,8 @@ function meet(a: Body, b: Body, seconds: number, isFirst: boolean) {
     return true;
 }
 
+/** Past this, squared, neither of a box's two ways can bring it within the 0.15 m kept free. */
+const farthest = 2 * (2 * (halfLong + halfWide) + 0.15) * (2 * (halfLong + halfWide) + 0.15);
 const later = { x: 0, z: 0, yaw: 0 };
 const there = { x: 0, z: 0, yaw: 0 };
 
@@ -179,6 +185,8 @@ function driftClear(high: Body, low: Body, over: number, seconds: number) {
     there.x = low.x + low.vx * lands;
     there.z = low.z + low.vz * lands;
     there.yaw = low.yaw + low.yawRate * lands;
+    //  Too far for any turn of the two to meet: most pairs of a large match.
+    if ((later.x - there.x) * (later.x - there.x) + (later.z - there.z) * (later.z - there.z) > farthest) return;
     const depth = readDepth(later, there) + 0.15;
     if (depth <= 0) return;
     const move = Math.min(high.left, (depth * seconds) / Math.max(lands, seconds)) * high.gives;
