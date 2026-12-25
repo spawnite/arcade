@@ -6,7 +6,7 @@ import { CarMode } from "../src/car/drive";
 import { readModel, readPlain, type PackedModel } from "../src/views/car/carFile";
 import { makeReady, makeWear, mended } from "../src/views/car/carsView";
 import { mouthOf, readShell, soldTrucks, type TruckName } from "../src/views/car/trucks";
-import { comesOut, opens, openOver, readLightPoint } from "../src/views/car/carShape";
+import { comesOut, instrument, instrumentFoot, opens, openOver, readLightPoint, readLit } from "../src/views/car/carShape";
 import type { Swing } from "../src/views/car/trucks/kind";
 import { shown, stepPoints, type ShownCar } from "../src/views/scene";
 import { RoundPhase } from "../src/round/roundRecord";
@@ -124,6 +124,29 @@ it.each(names)("%s shows its driver the lamp in each paid place, clear of its to
     expect(second! - third!).toBeGreaterThan(0.15);
     expect(first! - second!).toBeGreaterThan(0.15);
     expect(openOver(0)).toBe(0);
+});
+it("lights the lamp of all three that are paid, each a little less than the one before it, and the same on a sold truck as on a free one", () => {
+    const lit = opens.map((open) => readLit(open, false));
+    for (const [place, open] of opens.entries()) expect(readLit(openOver(open), true)).toBeCloseTo(lit[place]!, 6);
+    expect(lit[0]).toBe(1);
+    expect(lit[2]).toBeGreaterThan(0.6);
+    for (const place of [1, 2]) {
+        expect(lit[place - 1]! - lit[place]!).toBeGreaterThan(0.1);
+        expect(lit[place - 1]! - lit[place]!).toBeLessThan(0.25);
+    }
+    //  No light over a roof whose instrument is still out of sight.
+    expect(readLit(comesOut[0], true)).toBe(0);
+    for (const isSold of [false, true]) expect([-0.1, 0, 1.06].map((open) => readLit(open, isSold))).toEqual([0, 0, 1]);
+});
+it.each([...Object.entries(free), ...names.map((name) => [name, soldTrucks[name].model] as const)])("keeps the lamp of the %s whole while the cups over it hang", async (_, file) => {
+    const { meshes, mast } = await readModel(read(file) as never);
+    const [x, , z] = mast ?? instrumentFoot;
+    //  Codes 11 and 7 of rig 6: what burns, and the cups in the driver's color.
+    const reaches = (code: number) => Object.values(meshes).flatMap(({ make, position }) => Array.from({ length: make.length / 4 }, (_, at) => at).filter((at) => make[at * 4 + 2] === 6 && make[at * 4] === code).map((at) => Math.hypot(position[at * 3]! - x, position[at * 3 + 2]! - z)));
+    const [lamp, cups] = [reaches(11), reaches(7)];
+    expect(Math.min(lamp.length, cups.length)).toBeGreaterThan(0);
+    expect(Math.max(...lamp)).toBeLessThan(instrument.lamp);
+    expect(Math.min(...cups)).toBeGreaterThan(instrument.lamp);
 });
 it("turns the farm pickup's cow no further than her neck bears, and never with a jump", () => {
     let was: Swing = [0, 0, 0, 59];

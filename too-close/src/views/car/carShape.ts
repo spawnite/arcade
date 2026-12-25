@@ -11,8 +11,9 @@ export const wheelTrack = 0.875;
 
 /** The storm instrument, measured from its foot on the rack as it lies folded
  *  (model/instrument.py): where the lids hinge, what turns about what, and
- *  how far each part climbs once it is open. */
-export const instrument = { half: 0.225, floor: 0.1, pivot: 0.13, cups: 0.27, lift: [0.42, 0.88, 1.12] as const };
+ *  how far each part climbs once it is open. What stands farther than `lamp` from the mast's middle is the cups' and
+ *  hangs until they are up: the lamp under their hub never does. */
+export const instrument = { half: 0.225, floor: 0.1, pivot: 0.13, cups: 0.27, lamp: 0.07, lift: [0.42, 0.88, 1.12] as const };
 /** How far it opens on each of the three trucks that are paid, the closest first. */
 export const opens = [1, 0.62, 0.4] as const;
 /** How far it opens on a sold truck where another opens it to `open`: its second and third place stand higher there, so
@@ -20,6 +21,13 @@ export const opens = [1, 0.62, 0.4] as const;
 export const openOver = (open: number) => Math.min(open * 1.6, 0.4 + open * 0.6);
 /** On a sold truck the folded instrument is out of sight: how far open it begins to show, and is whole. */
 export const comesOut = [0.35, 0.6] as const;
+/** How bright the lamp burns, 0 to 1, on an instrument that stands `open`: by the place it is paid for and not by how
+ *  high it stands, so that the third is plainly lit too, on a sold truck as on a free one. Out of sight it is dark. */
+export function readLit(open: number, isSold: boolean) {
+    const place = Math.min(1, Math.max(0, isSold ? Math.max(open / 1.6, (open - 0.4) / 0.6) : open));
+    const shows = isSold ? Math.min(1, Math.max(0, (open - comesOut[0]) / (comesOut[1] - comesOut[0]))) : 1;
+    return place * (2 - place) * shows;
+}
 /** The foot on the wagon's rack, in the car's own space. */
 export const instrumentFoot = [0, 1.803, 1.32] as const;
 

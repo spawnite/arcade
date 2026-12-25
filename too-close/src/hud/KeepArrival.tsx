@@ -5,6 +5,7 @@ import { After, findRound, isRoyale, readRound, RoundPhase } from "../round/roun
 import { readWay } from "../round/way";
 import { readWays } from "../round/ways";
 import { arrivals, decideArrival, forgetArrival, goingHome, keepArrival, leaving, type Arrival } from "./arrival";
+import { readTrip } from "./keptTrip";
 
 /** Where this page's player goes, as its room tells it. */
 export function readArrival(world: World) {
@@ -30,8 +31,12 @@ export function KeepArrival() {
             const arrival = readArrival(world);
             if (arrival && (arrival !== kept || Date.now() - keptAt >= 500)) {
                 keepArrival(arrival);
+                readTrip().mark("next");
                 keptAt = Date.now();
-            } else if (!arrival && kept) forgetArrival();
+            } else if (!arrival && kept) {
+                forgetArrival();
+                readTrip().mark("shown");
+            }
             kept = arrival;
         }, 100);
         return () => clearInterval(timer);

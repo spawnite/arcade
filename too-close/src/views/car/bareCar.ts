@@ -69,7 +69,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
             If(part.greaterThan(0.5), () => {
                 //  Luggage slides at a blow, and is folded away once a fall threw it off.
                 If(about(10), () => {
-                    p.assign(select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), vec3(at.x.add(loose.z).add(at.z.mul(loose.w)), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(loose.w)))));
+                    p.assign(select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), vec3(at.x.add(loose.z).add(at.z.mul(loose.z.mul(-0.55))), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(loose.z.mul(-0.55))))));
                 });
                 //  The tire on the rack makes room for what a driver straps on: all of it but the rack's own post, 1.865 up beside it.
                 If(broken.z.greaterThan(1.5).and(rig.lessThan(0.5)).and(at.y.greaterThan(select(at.x.greaterThan(-0.595), float(1.79), float(1.803)))).and(vec2(at.x.add(0.16), at.z.sub(0.42)).length().lessThan(0.49)).and(at.x.greaterThan(-0.585).or(at.y.sub(1.865).abs().greaterThan(0.007))), () => {
@@ -204,7 +204,7 @@ export function makeBareCar(sheets: { lines: Texture; grime: Texture; words: Tex
             If(as(8), () => { glow.assign(vec3(3.4, 2.3, 1.05).mul(lamps.y.mul(0.8).add(0.2)).mul(0.5)); });
             If(as(litCode), () => { glow.assign(color.mul(litGlow * 0.8)); });
             If(as(10), () => { color.assign(vec3(0.6, 0.58, 0.5)); });
-            If(as(11).or(as(12)), () => { glow.assign(own.mul(mast.x.mul(mast.x)).mul(select(as(12), float(5), float(1.9))).add(0.05)); });
+            If(as(11).or(as(12)), () => { glow.assign(own.mul(loose.w).mul(select(as(12), float(5), float(1.9))).add(0.05)); });
         }).ElseIf(part.lessThan(2.5), () => {
             color.assign(vec3(0.012, 0.013, 0.014));
             tone4.assign(0.62);

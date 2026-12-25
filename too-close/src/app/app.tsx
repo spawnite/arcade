@@ -1,12 +1,16 @@
 import { DeviceClass, Game, QualityLevel, Scene } from "@spawnite/engine";
 import { game } from "../game";
 import { products } from "../products";
+import { readTrip } from "../hud/keptTrip";
 import { Play } from "../scenes/Play";
 import { dress } from "./MatchLoading";
 import { isFilm } from "../views/film";
 import { keepBeat } from "../views/beat";
 import { leastSharp, pickStart, readDots, readHeld, readRatio, readShort, rungs } from "../views/level";
 import { firstSharp, readSharpRatio } from "../views/sharp";
+
+//  Before the game loads anything: a page that dies on the way leaves its last step.
+readTrip();
 
 const query = new URLSearchParams(location.search);
 const wantsTools = query.has("tools");

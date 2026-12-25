@@ -48,7 +48,7 @@ import { takenFor } from "../camera/moment";
 import { winnerStage } from "../camera/winner";
 import { shown, type ShownCar } from "../scene";
 import { stormUniforms } from "../storm/atmosphere";
-import { axleFront, axleRear, instrumentFoot, openOver, tireRadius, tireShaped, wheelTrack } from "./carShape";
+import { axleFront, axleRear, instrumentFoot, openOver, readLit, tireRadius, tireShaped, wheelTrack } from "./carShape";
 import { carRow, cornerGoes, lampGoes, most, nameCells, nameless, numbered, packMarks, readSeen, Row, sideGoes } from "./carData";
 import { makeBatch, type Batch } from "./carBatch";
 import { askEarly, loadGrime, loadModel, loadPlain, loadSheet } from "./carModel";
@@ -943,7 +943,7 @@ export function createCars(isBare: boolean, onLate: (meshes: Mesh[]) => void = (
         if (wears && !wear.isBare) gears[wears]?.put(index, isBetween(away), false);
         const sold = readSold(car);
         if (sold && !wear.isBare) topOf(car, sold)?.put(index, !car.isMine && isBetween(away), away.lengthSq() < drawn.shadow ** 2);
-        if (whole) lamp?.put(wear.drawn, wear, paintColors[car.paint % paintColors.length] ?? lampless);
+        if (whole) lamp?.put(wear.drawn, wear, readLit(wear.open, !!sold), paintColors[car.paint % paintColors.length] ?? lampless);
     };
 
     return {
@@ -1071,7 +1071,8 @@ export function createCars(isBare: boolean, onLate: (meshes: Mesh[]) => void = (
                 );
                 carRow(index, Row.Hurt).set(wear.front, wear.rear, wear.left, wear.right);
                 carRow(index, Row.Worn).set(wear.mud, 1, wear.look, packMarks(number, name));
-                carRow(index, Row.Loose).set(wear.hangFront, wear.hangRear, wear.load, wear.load * -0.55);
+                const burns = readLit(wear.open, !!readSold(car));
+                carRow(index, Row.Loose).set(wear.hangFront, wear.hangRear, wear.load, burns);
                 const [a, b, c, d] = wear.corners;
                 //  Bent just far enough that every lamp is dead.
                 const dead = wear.burned > 0.5 ? lampGoes + 0.01 : 0;
@@ -1105,7 +1106,7 @@ export function createCars(isBare: boolean, onLate: (meshes: Mesh[]) => void = (
                 if (whole) {
                     whole[away.lengthSq() < drawn.close ** 2 ? "near" : "small"].put(index, isCut, false);
                     if (burn.power + burn.kick > 0) boosts.put(index);
-                    lamp?.put(matrix, wear, color);
+                    lamp?.put(matrix, wear, burns, color);
                 }
                 if (kind) {
                     const far = away.lengthSq();

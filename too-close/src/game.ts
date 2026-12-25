@@ -12,6 +12,7 @@ import { loading } from "./royale/loading";
 import { presence } from "./royale/presence";
 import { seats } from "./royale/seats";
 import { rounds } from "./round/rounds";
+import { trip } from "./round/tripLine";
 
 /** The storm chase: every car's driver, the round and the drivers that
  *  fill its empty seats. */
@@ -41,6 +42,7 @@ export const game = defineGame({
         trucks(),
         quickMatch(),
         goodbye(),
+        trip(),
         bots(),
         watchKeys(),
     ],

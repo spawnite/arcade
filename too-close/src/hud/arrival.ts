@@ -1,4 +1,5 @@
 import { After, QuickState } from "../round/roundRecord";
+import { tripWays } from "../round/tripLine";
 import { isOpen } from "../round/way";
 
 //  Every move between the lobby and a match opens the page anew, on the engine's loading screen. The page that leaves
@@ -52,10 +53,14 @@ export function keepHome() {
 /** public/arrival.js reads it by this name. */
 const at = "too-close-arrival";
 
+/** Its place among the ways the log tells (round/tripLine.ts), 0 for a page nobody was moved to. */
+export const readTripWay = (arrival: Pick<Arrival, "title" | "line"> | undefined) =>
+    Math.max(0, tripWays.findIndex((way) => way !== "first" && arrivals[way].title === arrival?.title && (arrivals[way] as Arrival).line === arrival.line));
+
 /** Said again as long as it holds: a note some seconds old is of a move that never came, or of a page that was left. */
 export function keepArrival(arrival: Arrival) {
     try {
-        sessionStorage.setItem(at, JSON.stringify({ ...arrival, at: Date.now() }));
+        sessionStorage.setItem(at, JSON.stringify({ ...arrival, way: readTripWay(arrival), at: Date.now() }));
     } catch {
         //  The next page opens on the game's own words.
     }

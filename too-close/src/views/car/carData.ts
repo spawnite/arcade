@@ -33,8 +33,7 @@ export enum Row {
     Hurt = 5,
     /** Mud, dust, the way the driver looks, and the number and the name it wears (`readNumber`, `readName`). */
     Worn = 6,
-    /** How far each bumper hangs; how far a blow slid the luggage, to the
-     *  right and round. */
+    /** How far each bumper hangs; how far a blow slid the luggage; how bright the instrument's lamp burns (`readLit`). */
     Loose = 7,
     /** The instrument: open, the cups' turn, the head's turn and tilt. */
     Mast = 8,
@@ -196,7 +195,8 @@ function bendPlace(neck: any, foot: any, isSkin: boolean, out: { normal: any; be
     const broken = readRow(Row.Broken);
     //  Luggage thrown off is folded away under the seats.
     //  What a blow slid lies crooked, over the edge it was thrown at.
-    const slid = vec3(at.x.add(loose.z).add(at.z.mul(loose.w)), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(loose.w))) as any;
+    const round = loose.z.mul(-0.55) as any;
+    const slid = vec3(at.x.add(loose.z).add(at.z.mul(round)), at.y.add(loose.z.abs().mul(0.12)).sub(at.x.mul(loose.z).mul(0.55)), at.z.sub(at.x.mul(round))) as any;
     let p: any = kept(select(isRig(10), select(broken.z.greaterThan(0.5), vec3(0, 0.75, 0.2), slid), at));
     //  Under what a driver straps on there is no room for the tire that lies on the wagon's rack: all of it but the rack's own post, 1.865 up beside it.
     p = kept(select(broken.z.greaterThan(1.5).and(at.y.greaterThan(select(at.x.greaterThan(-0.595), float(1.79), float(1.803)))).and(vec2(at.x.add(0.16), at.z.sub(0.42)).length().lessThan(0.49)).and(at.x.greaterThan(-0.585).or(at.y.sub(1.865).abs().greaterThan(0.007))).and(rig.lessThan(0.5)), vec3(0, 0.75, 0.2), p));
@@ -249,7 +249,7 @@ function bendPlace(neck: any, foot: any, isSkin: boolean, out: { normal: any; be
     const flung = (v: any, reach: number) => {
         const r = vec2(v.x, v.z).length().max(1e-4) as any;
         const far = r.sub(reach) as any;
-        const isArm = r.greaterThan(0.056).or(reach === 0) as any;
+        const isArm = r.greaterThan(instrument.lamp).or(reach === 0) as any;
         const out = far.mul(cos(limp)).add(v.y.mul(sin(limp))).add(reach) as any;
         return about(select(isArm, vec3(v.x.div(r).mul(out), v.y.mul(cos(limp)).sub(far.mul(sin(limp))), v.z.div(r).mul(out)), v), mast.y);
     };

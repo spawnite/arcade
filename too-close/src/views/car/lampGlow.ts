@@ -31,14 +31,14 @@ export function makeLampGlow() {
         begin() {
             count = 0;
         },
-        put(body: Matrix4, stands: { open: number; headTurn: number; headTip: number; foot: readonly [number, number, number] }, paint: Color) {
-            if (stands.open < 0.2) return;
+        put(body: Matrix4, stands: { open: number; headTurn: number; headTip: number; foot: readonly [number, number, number] }, burns: number, paint: Color) {
+            if (burns < 0.02) return;
             const { x, y, z } = readLightPoint(stands.open, stands.headTurn, stands.headTip, stands.foot);
             at.set(x, y, z).applyMatrix4(body);
             size.setScalar(Math.max(at.distanceTo(stormUniforms.eye.value) * 0.034, 0.6));
             mesh.setMatrixAt(count, matrix.compose(at, sight.camera?.quaternion ?? still, size));
             const most = Math.max(paint.r, paint.g, paint.b, 0.05);
-            const lit = stands.open ** 3 * 2.2;
+            const lit = burns * 2.2;
             mesh.setColorAt(count, tint.setRGB((paint.r / most) ** 1.6 * lit, (paint.g / most) ** 1.6 * lit, (paint.b / most) ** 1.6 * lit));
             count++;
         },

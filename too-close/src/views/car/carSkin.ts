@@ -365,10 +365,10 @@ export function makeParts(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
         glow = kept(is(6).select(vec3(0.08, 0.9, 0.42).mul(step(0.5, fract(at.y.mul(70))).mul(0.6).add(0.4)), glow));
         glow = kept(is(9).select(mirror.mul(0.85), glow));
         //  The instrument's lamp and its lens burn in the driver's color.
-        const risen = readSeen(Row.Mast).x as Any;
+        const burns = readSeen(Row.Loose).w as Any;
         const own = mix(row.rgb.div(max(max(row.r, row.g), max(row.b, 0.05))), vec3(1), 0.0).pow(1.6) as Any;
-        glow = kept(is(11).select(own.mul(risen.mul(risen).mul(1.7).add(0.05)), glow));
-        glow = kept(is(12).select(mirror.mul(0.4).add(own.mul(risen.mul(risen)).mul(aim.mul(12).add(1.5))), glow));
+        glow = kept(is(11).select(own.mul(burns.mul(1.7).add(0.05)), glow));
+        glow = kept(is(12).select(mirror.mul(0.4).add(own.mul(burns).mul(aim.mul(12).add(1.5))), glow));
         //  Daylight through the panes falls on whoever sits there.
         const rig = floor(make.z.mul(255).add(0.5)) as Any;
         const isPerson = rig.equal(3).or(rig.equal(11)) as Any;
@@ -458,7 +458,7 @@ export function makeGlass(sheets: SkinSheets, neck: Any, foot: Any, fit: Fit) {
     material.colorNode = isGlow.select(own.mul(2.2).add(0.05), mix(light, vec3(0.6, 0.57, 0.49), white).div(max(seen, 0.02)));
     //  Drawn after the storm, so what stands behind it goes with the truck.
     const before = varying(readBefore(positionWorld)) as Any;
-    material.opacityNode = isGlow.select(halo.mul(0.6).mul(readSeen(Row.Mast).x.pow(3)), seen.mul(isLeft)).mul(before);
+    material.opacityNode = isGlow.select(halo.mul(0.6).mul(readSeen(Row.Loose).w), seen.mul(isLeft)).mul(before);
     //  Its card faces the lens, and never gets smaller than the eye can find.
     const stood = material.positionNode as Any;
     const flat = uv().sub(0.5) as Any;

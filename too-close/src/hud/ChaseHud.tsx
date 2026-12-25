@@ -29,6 +29,7 @@ import { SayBought } from "./SayBought";
 import { SayGoodbye } from "./SayGoodbye";
 import { SayOpening } from "./SayOpening";
 import { SayPhone } from "./SayPhone";
+import { SayTrip } from "./SayTrip";
 import { keepMouse, takeMouse } from "./keepMouse";
 import { keepSettled } from "./settled";
 import { PageShows } from "./PageShows";
@@ -121,6 +122,7 @@ export function ChaseHud() {
             <KeepArrival />
             <SayGoodbye />
             <SayPhone />
+            <SayTrip />
             <SayOpening />
             <PageShows />
             {import.meta.env.VITE_ASKS && <AskSecond />}

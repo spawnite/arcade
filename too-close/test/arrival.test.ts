@@ -78,7 +78,7 @@ it("believes no old note: whoever comes later has the first words, and the note 
     keepArrival(arrivals.royale);
     vi.setSystemTime(1_003_000);
     expect(await open()).toEqual([name, line, label]);
-    expect(sessionStorage).toHaveLength(0);
+    expect(sessionStorage.getItem("too-close-arrival")).toBeNull();
 });
 
 it("has the first words on a page refreshed as it searched", async () => {
