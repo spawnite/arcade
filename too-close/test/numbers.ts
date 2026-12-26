@@ -78,6 +78,8 @@ const sums = {
     exp: each(Math.exp),
     lessThan: each((a, b) => +(a < b)),
     greaterThan: each((a, b) => +(a > b)),
+    greaterThanEqual: each((a, b) => +(a >= b)),
+    and: each((a, b) => +(!!a && !!b)),
     notEqual: each((a, b) => +(a !== b)),
     or: each((a, b) => +(!!a || !!b)),
 };
@@ -111,7 +113,11 @@ export const tsl = {
     },
     select: (is: Given, yes: Given, no: Given) => (isTrue(is) ? yes : no),
     Fn: (body: (...given: any[]) => any) => body,
-    If: (is: Given, then: () => void) => void (isTrue(is) && then()),
+    If: (is: Given, then: () => void) => {
+        const isSo = isTrue(is);
+        if (isSo) then();
+        return { Else: (other: () => void) => void (isSo || other()) };
+    },
     Loop: ({ start, end, name }: { start: Given; end: Given; name: string }, body: (given: any) => void) => {
         try {
             for (let at = read(start)[0]!; at < read(end)[0]!; at++) body({ [name]: new Numbers([at]) });

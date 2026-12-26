@@ -49,6 +49,7 @@ import {
     positionGeometry,
     Break,
     int,
+    outputStruct,
     uniformArray,
 } from "three/tsl";
 import { filmStorm, forFilm, isFilm } from "../film";
@@ -56,6 +57,7 @@ import { readHeightNode } from "../land/heightNodes";
 import { around, fire } from "./fire";
 import { isGlowing, lightDust, readGlow, thinDust } from "./glow";
 import { isGoneAt, isOneAt, joints, pairs, readRun } from "./join";
+import { laceFresh, laceSize, laceTurn, laceWay, makeLaceTarget, makeWhole, readGrain, readPlace, setLaceTarget } from "./lace";
 import { readRedNoise, readStormNoise } from "./noise";
 import { areMany, detailOf, mostStorms, storms } from "./storms";
 
@@ -702,14 +704,17 @@ const dustGold = 0.95;
 /** `hasPair` is for the seconds in which two go into one: what draws that is in no other program, and costs nothing else a thing. */
 const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() => {
     const [readCeiling, readOpenSky] = [makeDecks(isBare, isMany), makeOpenSky(isBare)];
-    const spotAt = (isFilm ? screenUV.add(filmNudge) : screenUV) as any;
+    //  The game works out half of the dots a frame, a film all of them. So does the plainest level: its few and large dots would
+    //  show their grain along the clouds.
+    const place = isFilm || isBare ? undefined : (readPlace(screenCoordinate).toVar() as any);
+    const spotAt = (place ? place.div(laceSize).toVar() : isFilm ? screenUV.add(filmNudge) : screenUV) as any;
     const ndc = vec2(spotAt.x, spotAt.y.oneMinus()).mul(2).sub(1);
     const far = u.unproject.mul(vec4(ndc.x, ndc.y, 0.5, 1));
     const rd = normalize(far.xyz.div(far.w).sub(u.eye)).toVar();
     const ro = u.eye;
-    //  Interleaved gradient noise, turned each frame, hides the steps.
+    //  A grain, turned each frame, hides the steps: the half picture's own, or interleaved gradient noise.
     const grainAt = (spot: any) => float(52.9829189).mul(fract(dot(spot, vec2(0.06711056, 0.00583715)))) as any;
-    const jitter = fract(isFilm ? grainAt(screenCoordinate.xy).add(u.frame) : grainAt(screenCoordinate.xy.add(u.frame.mul(5.588238)))).toVar();
+    const jitter = fract(place ? readGrain(place, u.frame) : isFilm ? grainAt(screenCoordinate.xy).add(u.frame) : grainAt(screenCoordinate.xy.add(u.frame.mul(5.588238)))).toVar();
     const color = vec3(0).toVar();
     const clear = float(1).toVar();
     const funnelClear = float(1).toVar();
@@ -1096,7 +1101,7 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
     //  The history, found where this direction stood last frame: the funnel
     //  at its own distance, the sky far off.
     if (isFilm) return mix(now, historyNode.sample(screenUV) as any, u.keep);
-    const isFunnel = smoothstep(0.05, 0.4, now.w);
+    const isFunnel = smoothstep(0.05, 0.4, now.w) as any;
     const faceAt = select(faceWeight.greaterThan(0.02), face.div(max(faceWeight, 0.02)), max(mid, 5));
     const away = mix(float(2500), faceAt, isFunnel);
     const stands = ro.add(rd.mul(away)).toVar();
@@ -1114,14 +1119,19 @@ const drawSky = (isBare: boolean, isMany: boolean, hasPair: boolean) => Fn(() =>
     const was = u.before.mul(vec4(stood, 1));
     const wasAt = vec2(was.x.div(was.w), was.y.div(was.w).negate()).mul(0.5).add(0.5).toVar();
     const isIn = wasAt.x.greaterThan(0.001).and(wasAt.x.lessThan(0.999)).and(wasAt.y.greaterThan(0.001)).and(wasAt.y.lessThan(0.999)).and(was.w.greaterThan(0));
-    const old = (historyNode.sample(wasAt) as any).toVar();
-    const isSound = old.r.greaterThanEqual(0).and(old.r.lessThan(1000));
-    //  In a fast swing the past of a pixel by the funnel's edge can be the
-    //  funnel where now there is sky: such a past is let go, or the edge
-    //  leaves steps behind it.
-    const swept = length(wasAt.sub(screenUV).mul(vec2(960, 540)));
-    const isStale = smoothstep(0.12, 0.45, abs(old.w.sub(now.w))).mul(smoothstep(3, 12, swept));
-    return mix(now, select(isSound, old, now), select(isIn, mix(u.keep, u.keepNear, isFunnel).mul(isStale.oneMinus()), float(0)));
+    if (!place) {
+        const old = (historyNode.sample(wasAt) as any).toVar();
+        const isSound = old.r.greaterThanEqual(0).and(old.r.lessThan(1000));
+        //  In a fast swing the past of a pixel by the funnel's edge can be the
+        //  funnel where now there is sky: such a past is let go, or the edge
+        //  leaves steps behind it.
+        const swept = length(wasAt.sub(screenUV).mul(vec2(960, 540)));
+        const isStale = smoothstep(0.12, 0.45, abs(old.w.sub(now.w))).mul(smoothstep(3, 12, swept));
+        return mix(now, select(isSound, old, now), select(isIn, mix(u.keep, u.keepNear, isFunnel).mul(isStale.oneMinus()), float(0)));
+    }
+    //  Where there is none the way is 0: one turned by 90 degrees leads out of all numbers.
+    laceWay.assign(vec4(select(isIn, wasAt.sub(spotAt), vec2(0)), select(isIn, mix(u.keep, u.keepNear, isFunnel), float(0)), select(isIn.and(u.keep.greaterThan(0.01)), float(1), float(0))));
+    return now;
 });
 
 export interface Atmosphere {
@@ -1149,6 +1159,10 @@ export function createAtmosphere(): Atmosphere {
         });
     let front = makeTarget();
     let back = makeTarget();
+    /** The half of the picture that a frame works out, before it is made whole. */
+    const lace = makeLaceTarget();
+    const isHalved = () => !isFilm && !isMadeBare;
+    let whole: NodeMaterial | undefined;
     /** Bare, what the screen is laid with. The history keeps the picture as it was drawn. */
     const smooth = makeTarget();
     let softener: NodeMaterial | undefined;
@@ -1172,7 +1186,7 @@ export function createAtmosphere(): Atmosphere {
     const materials = new Map<string, NodeMaterial>();
     const readMaterial = (isMany: boolean, hasPair = false) => {
         const name = `atmosphere${isMany ? " of many" : ""}${hasPair ? " and a pair" : ""}${isMadeBare ? " bare" : ""}`;
-        const material = materials.get(name) ?? makeFlat(name, drawSky(isMadeBare, isMany, hasPair));
+        const material = materials.get(name) ?? makeFlat(name, isHalved() ? () => (outputStruct as any)((drawSky(isMadeBare, isMany, hasPair) as any)(), laceWay) : drawSky(isMadeBare, isMany, hasPair));
         materials.set(name, material);
         return material;
     };
@@ -1191,12 +1205,15 @@ export function createAtmosphere(): Atmosphere {
     return {
         picture,
         setSize(width, height) {
-            const w = Math.max(8, Math.round(width));
+            //  An even width, so that it has two halves.
+            const w = Math.max(8, isHalved() ? Math.round(width / 2) * 2 : Math.round(width));
             const h = Math.max(8, Math.round(height));
+            laceSize.value.set(w, h);
             if (front.width === w && front.height === h) return;
             front.setSize(w, h);
             back.setSize(w, h);
             smooth.setSize(w, h);
+            lace.setSize(Math.ceil(w / 2), h);
             hasHistory = false;
         },
         setBare(isBare) {
@@ -1205,7 +1222,7 @@ export function createAtmosphere(): Atmosphere {
         async buildMany(renderer) {
             const wanted = [readSceneOfMany(false), readSceneOfMany(true)];
             const [before, hasDepth] = [renderer.getRenderTarget(), renderer.depth];
-            renderer.setRenderTarget(back);
+            renderer.setRenderTarget(isHalved() ? lace : back);
             //  A build goes by the screen's depth and not by its target's, which has none: with it, it stands for no draw.
             renderer.depth = false;
             const built = wanted.map((each) => renderer.compileAsync(each, quad.camera));
@@ -1251,13 +1268,22 @@ export function createAtmosphere(): Atmosphere {
             lastBolt = bolt;
             u.keep.value *= 1 - change * 0.9;
             u.keepNear.value *= 1 - change * 0.9;
+            laceFresh.value = change;
             const drawOnce = () => {
                 historyNode.value = front.texture;
-                renderer.setRenderTarget(back);
+                laceTurn.value = u.frame.value % 2;
+                renderer.setRenderTarget(isHalved() ? lace : back);
                 if (isMany) {
                     renderer.render(readSceneOfMany(hasPairNow), quad.camera);
                 } else {
                     quad.material = readMaterial(false);
+                    quad.render(renderer);
+                }
+                if (isHalved()) {
+                    whole ??= makeFlat("atmosphere whole", makeWhole(historyNode));
+                    setLaceTarget(lace);
+                    quad.material = whole;
+                    renderer.setRenderTarget(back);
                     quad.render(renderer);
                 }
                 [front, back] = [back, front];
@@ -1298,6 +1324,8 @@ export function createAtmosphere(): Atmosphere {
                     stood.set(leanList[rank]!.x, leanList[rank]!.y, spotList[rank]!.x, spotList[rank]!.y);
                 }
                 u.turned.value = 0;
+                //  They are all in one light.
+                laceFresh.value = 0;
                 for (let looks = 1; looks < (isMadeBare ? 2 : 4); looks++) {
                     u.frame.value = (u.frame.value + 1) % 64;
                     u.keep.value = u.keepNear.value = looks / (looks + 1);
@@ -1325,7 +1353,9 @@ export function createAtmosphere(): Atmosphere {
             front.dispose();
             back.dispose();
             smooth.dispose();
+            lace.dispose();
             softener?.dispose();
+            whole?.dispose();
             for (const material of materials.values()) material.dispose();
         },
     };
