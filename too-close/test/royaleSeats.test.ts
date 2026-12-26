@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { readControlled, readGameSeconds, requirePlayerId, requireRoomId, sendCommand, setTrait, type World } from "@spawnite/engine/core";
 import { createTestQueue, startTestRoom, type TestPage } from "@spawnite/room/testing";
-import { afterEach, expect, it, onTestFinished } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import * as driving from "../src/bots/think";
 import { game } from "../src/game";
 import { findRound, Line, Mode, overSeconds, RoundPhase, RoundTrait, StandingTrait } from "../src/round/roundRecord";
 import { rounds } from "../src/round/rounds";
@@ -44,6 +45,27 @@ it.each(states)("holds a dropped page's truck, gives it to a computer driver aft
     expect(inOf(room.world)).toHaveLength([32, 16, 16, 8, 8][roundOf(room.world).leg]!);
     expect(trucksOf(room.world).filter(({ name }) => name === "Bea")).toHaveLength(1);
 }, 240_000);
+
+it("keeps a person's opening distance when a computer takes over after the hold", async () => {
+    royale.onAStorm = 2;
+    const { room, pages } = await reach(20);
+    const seat = truckOf(pages[1]!, room.world)!.seat;
+    const rival = trucksOf(room.world).find((truck) => !truck.isPerson)!.seat;
+    const checkGaps = async () => {
+        using spy = vi.spyOn(driving, "think");
+        await room.play(0.1);
+        const gaps = (at: number) => new Set(spy.mock.calls.filter((call) => call[2] === at).map((call) => call[11]));
+        expect(gaps(rival)).toEqual(new Set([8]));
+        expect(gaps(seat)).toEqual(new Set([0]));
+    };
+    await pages[1]!.drop();
+    await room.play(1);
+    expect(named(room.world, "Bea")?.seat).toBe(seat);
+    await checkGaps();
+    await room.play(30);
+    expect(trucksOf(room.world).find((truck) => truck.seat === seat)?.isPerson).toBe(false);
+    await checkGaps();
+}, 120_000);
 
 it("takes one who comes back within the hold where the truck is", async () => {
     const { room, pages } = await reach(20);

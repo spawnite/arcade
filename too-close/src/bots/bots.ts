@@ -48,6 +48,7 @@ import { roam } from "./roam";
 import { names, pickChase, readTemper, restMind, setLuck, think, type Mind, type SeenCar } from "./think";
 import { steerClear } from "./steerClear";
 import { royale } from "../royale/numbers";
+import { TruckTrait } from "../royale/seats";
 import { makeTrail, readClearOf, readTrail } from "../royale/fire";
 import { findNearest, readStorms, type StormMoment } from "../storm/path";
 
@@ -296,6 +297,14 @@ const pickCompany = (storm: number) =>
 /** A computer driver turns the wheel in the steps a person's key is sent in. */
 const asKey = (value: number) => Math.round(value * 127) / 127;
 
+type DrivingRound = Pick<NonNullable<ReturnType<typeof readRound>>, "mode" | "phase" | "leg">;
+/** Eight extra meters let a driver steering straight at the tornado qualify on 12 of 24 starts, up from none. */
+const openingGap = 8;
+
+/** A person can reclaim the truck and its points even after the room stops holding the seat. */
+export const readOpeningGap = (round: DrivingRound, isPerson: boolean) =>
+    !isPerson && isRoyale(round) && round.phase === RoundPhase.Storm && round.leg === 0 ? openingGap : 0;
+
 function driveBots(step: AuthoritativeStep) {
     const now = readGameSeconds(step);
     const round = readRound(findRound(step.world));
@@ -384,7 +393,12 @@ function driveBots(step: AuthoritativeStep) {
             return;
         }
         const [leader = -1, ...alsoPaid] = readPaid(round, mind.chases);
-        write(steerClear(car, think(mind, car, seat, storms.length > 1 ? readCompany(mind.chases) : seen, storms, leader, isStorm, now, alsoPaid, isMatch ? readClearOf(trail, mind.nerveNow) : 0, isFull && !isPerson ? 2 : 1), isStanding));
+        const company = storms.length > 1 ? readCompany(mind.chases) : seen;
+        const clearOf = isMatch ? readClearOf(trail, mind.nerveNow) : 0;
+        const steps = isFull && !isPerson ? 2 : 1;
+        const gap = readOpeningGap(round, isPerson || !!entity?.get(TruckTrait)?.owner);
+        const wanted = think(mind, car, seat, company, storms, leader, isStorm, now, alsoPaid, clearOf, steps, gap);
+        write(steerClear(car, wanted, isStanding));
     });
     for (const entity of honking) tapHorn(step, entity);
 }

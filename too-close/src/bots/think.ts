@@ -214,6 +214,7 @@ export function think(
     clearOf = 0,
     /** The steps between two thoughts, for what it does by chance. */
     steps = 1,
+    openingGap = 0,
 ): Controls {
     startLuck(seat, now);
     const storm = storms[mind.chases]!;
@@ -298,7 +299,7 @@ export function think(
     const at = angle + around;
     //  In the storm's way it gives it room, and lets it come past.
     const radius =
-        mind.nerveNow + Math.abs(around) * 9 + Math.max(0, Math.abs(bearing) - 1.2) * (isVisiting ? 3 : 24);
+        mind.nerveNow + openingGap + Math.abs(around) * 9 + Math.max(0, Math.abs(bearing) - 1.2) * (isVisiting ? 3 : 24);
     //  Where the storm goes next counts for more than where it stands.
     const gapX = storm.x + storm.vx * 0.25 + Math.cos(at) * radius - (x + car.velocity.x * 0.25);
     const gapZ = storm.z + storm.vz * 0.25 + Math.sin(at) * radius - (z + car.velocity.z * 0.25);
